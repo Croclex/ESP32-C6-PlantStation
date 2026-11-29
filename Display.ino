@@ -219,7 +219,8 @@ void Button_Start() {
 void Button_Handle() {
   static bool stable = false, lastRead = false;
   static unsigned long changedAt = 0, pressedAt = 0;
-  static bool holdArmed = false;  // касание началось на экране обновления — удержание считается
+  static bool holdArmed = false;        // касание началось на экране обновления — удержание считается
+  static bool startedOnUpdate = false;  // на каком экране началось касание (а не на каком закончилось)
   bool pressed = digitalRead(TOUCH_PIN) == TOUCH_ACTIVE_LEVEL;
   if (pressed != lastRead) { lastRead = pressed; changedAt = millis(); }
 
@@ -227,10 +228,14 @@ void Button_Handle() {
     stable = pressed;
     if (stable) {
       pressedAt = millis();
-      holdArmed = Display_OnUpdateScreen() && STA_Connected() && !FW_InstallRequested && FW_State != "installing";
-      if (!Display_OnUpdateScreen()) Display_NextScreen();  // срабатывает в момент касания
+      startedOnUpdate = Display_OnUpdateScreen();
+      holdArmed = startedOnUpdate && STA_Connected() && !FW_InstallRequested && FW_State != "installing";
+      if (!startedOnUpdate) Display_NextScreen();  // обычные экраны листаются в момент касания
     } else {
-      if (Display_OnUpdateScreen() && millis() - pressedAt < BUTTON_TAP_MS) Display_NextScreen();
+      // Экран обновления листается при отпускании — только если касание на нём и началось.
+      // Иначе касание на 3-м экране сразу открывало 4-й, а отпускание тут же уводило на 1-й.
+      if (startedOnUpdate && Display_OnUpdateScreen() && millis() - pressedAt < BUTTON_TAP_MS) Display_NextScreen();
+      startedOnUpdate = false;
       holdArmed = false;
       Button_HoldMs = 0;  // отпустили раньше 7 с — установка отменена
       Display_Dirty = true;
