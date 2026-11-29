@@ -4,7 +4,7 @@
 //  Плата: ESP32-C6 (Arduino core esp32 3.x)
 // ============================================================================
 
-#define FW_VERSION "1.0.1"       // версия прошивки; для автообновления см. FW_Update.ino
+#define FW_VERSION "1.0.2"       // версия прошивки; для автообновления см. FW_Update.ino
 #define HOSTNAME "plantstation"  // http://plantstation.local и имя порта OTA в Arduino IDE
 
 // ---------------------------------------------------------------------------
@@ -13,7 +13,7 @@
 #define I2C_SDA_PIN 23
 #define I2C_SCL_PIN 22
 #define SSD1306_ADDRESS 0x3C
-#define DISPLAY_ROTATION 2   // 0 — как есть, 2 — изображение перевёрнуто на 180°
+#define DISPLAY_ROTATION 2   // по умолчанию: 0 — как есть, 2 — перевёрнуто на 180°; меняется на панели
 
 // ---------------------------------------------------------------------------
 // Сенсорная кнопка (модуль TTP223: VCC, GND, SIG/OUT). При касании на SIG — HIGH.
@@ -47,7 +47,7 @@ const uint8_t PUMP_PINS[PUMP_COUNT] = { 0, 1, 2, 3, 6, 7, 10, 11, 18, 19 };
 // Время
 // ---------------------------------------------------------------------------
 #define NTP_SERVER "pool.ntp.org"
-#define TIMEZONE "<+04>-4"                       // POSIX TZ: GMT+4 (Тбилиси), без летнего времени
+#define TIMEZONE "<+04>-4"                       // POSIX TZ по умолчанию (Тбилиси); меняется на панели
 #define NTP_SYNC_PERIOD (24UL * 60 * 60 * 1000)  // синхронизация с интернетом раз в сутки
 #define RTC_TO_SYSTEM_PERIOD (60UL * 60 * 1000)  // подстройка внутренних часов по DS3231 раз в час
 
@@ -89,4 +89,11 @@ extern bool Time_Valid;
 extern String FW_LatestVersion, FW_State;
 extern bool FW_InstallRequested;
 extern String Sta_Ssid;
+extern String Tz_Posix, Ap_Pass, Tg_Token;
+extern uint8_t Disp_Rotation;
+extern int64_t Tg_AllowedChat;
+extern bool Ap_ApplyPending;
+extern SemaphoreHandle_t TG_CfgMutex;
+extern volatile uint8_t TG_Status;
+extern char TG_BotName[40];
 extern bool Sta_FromNvs;

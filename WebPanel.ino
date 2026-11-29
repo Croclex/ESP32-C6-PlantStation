@@ -5,6 +5,8 @@
 //   POST /api/schedule   — сохранить расписание; в ответ — расписание, заново прочитанное из NVS
 //   POST /api/time       — выставить часы (UTC-секунды из браузера), если время неизвестно
 //   POST /api/fw/install — установить найденную на GitHub прошивку (см. FW_Update.ino)
+//   GET  /api/settings   — настройки (без секретов: токен и пароль точки не отдаются)
+//   POST /api/settings   — изменить: tz, apPass, rot, tgToken (+ tgChat), tgChat, tgOff=1
 //   GET  /api/wifi/scan  — сети вокруг (?start=1 запускает поиск, дальше опрос до готовности)
 //   POST /api/wifi       — сохранить домашнюю сеть (форма: ssid, pass; пустой pass — открытая сеть)
 //                          или forget=1 — забыть сеть (контроллер остаётся только точкой доступа)
@@ -125,7 +127,11 @@ static void HandleState() {
   s += STA_Connected() ? WiFi.RSSI() : 0;
   s += F(",\"panel\":");
   s += Sta_FromNvs ? F("true") : F("false");
-  s += F("},\"fw\":{\"v\":\"" FW_VERSION "\",\"new\":\"");
+  s += F("},\"tg\":{\"st\":");
+  s += TG_Status;
+  s += F(",\"bot\":\"");
+  s += JsonEscape(String(TG_BotName));
+  s += F("\"},\"fw\":{\"v\":\"" FW_VERSION "\",\"new\":\"");
   s += JsonEscape(FW_LatestVersion);
   s += F("\",\"st\":\"");
   s += FW_State;
@@ -260,6 +266,59 @@ static void HandleWifiSave() {
   SendNoCache(200, "text/plain", "ok");
 }
 
+static String SettingsToJson() {
+  String s = F("{\"tz\":\"");
+  s += JsonEscape(Tz_Posix);
+  s += F("\",\"rot\":");
+  s += Disp_Rotation;
+  s += F(",\"ap\":{\"ssid\":\"");
+  s += JsonEscape(AP_SSID);
+  s += F("\"},\"tg\":{\"token\":");
+  s += Tg_Token.length() ? F("true") : F("false");
+  s += F(",\"chat\":\"");
+  s += String((long long)Tg_AllowedChat);
+  s += F("\",\"st\":");
+  s += TG_Status;
+  s += F(",\"bot\":\"");
+  s += JsonEscape(String(TG_BotName));
+  s += F("\"}}");
+  return s;
+}
+
+static void HandleGetSettings() {
+  SendNoCache(200, "application/json", SettingsToJson());
+}
+
+// Меняет только переданные поля. В ответ — актуальные настройки.
+static void HandlePostSettings() {
+  bool ok = true;
+  String err;
+  if (Server.hasArg("tz")) {
+    String tz = Server.arg("tz");
+    tz.trim();
+    if (!Settings_SetTimezone(tz)) { ok = false; err = "bad timezone"; }
+  }
+  if (ok && Server.hasArg("rot")) {
+    if (!Settings_SetRotation((uint8_t)Server.arg("rot").toInt())) { ok = false; err = "bad rotation"; }
+  }
+  if (ok && Server.hasArg("apPass")) {
+    if (!Settings_SetApPassword(Server.arg("apPass"))) { ok = false; err = "AP password: 8-63 characters"; }
+  }
+  if (ok && (Server.hasArg("tgToken") || Server.hasArg("tgChat") || Server.hasArg("tgOff"))) {
+    String token = Server.hasArg("tgOff") ? String("") : Server.arg("tgToken");
+    token.trim();
+    if (!Server.hasArg("tgOff") && token.length() == 0) token = Tg_Token;  // поле пустое — токен не меняем
+    String chatStr = Server.arg("tgChat");
+    chatStr.trim();
+    int64_t chat = Server.hasArg("tgChat") ? (int64_t)strtoll(chatStr.c_str(), nullptr, 10) : Tg_AllowedChat;
+    bool tokenOk = token.length() == 0 || (token.indexOf(':') > 0 && token.length() >= 30 && token.length() <= 64);
+    if (!tokenOk) { ok = false; err = "bad token"; }
+    else if (!Settings_SetTelegram(token, chat)) { ok = false; err = "NVS error"; }
+  }
+  if (!ok) { SendNoCache(400, "text/plain", err); return; }
+  SendNoCache(200, "application/json", SettingsToJson());
+}
+
 static void HandleFwInstall() {
   if (FWUpdate_Request()) SendNoCache(200, "text/plain", "installing");
   else SendNoCache(409, "text/plain", FW_State == "installing" ? "already installing" : "no update");
@@ -274,6 +333,8 @@ void WebPanel_Start() {
   Server.on("/api/fw/install", HTTP_POST, HandleFwInstall);
   Server.on("/api/wifi/scan", HTTP_GET, HandleWifiScan);
   Server.on("/api/wifi", HTTP_POST, HandleWifiSave);
+  Server.on("/api/settings", HTTP_GET, HandleGetSettings);
+  Server.on("/api/settings", HTTP_POST, HandlePostSettings);
   Server.onNotFound([]() {  // любые другие адреса ведут на панель
     Server.sendHeader("Location", "/");
     Server.send(302, "text/plain", "");

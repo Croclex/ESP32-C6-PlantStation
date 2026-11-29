@@ -29,7 +29,7 @@ void Display_Start() {
   Display_Ok = display.begin(SSD1306_SWITCHCAPVCC, SSD1306_ADDRESS);
   Serial.println(Display_Ok ? "SSD1306 connected" : "SSD1306 NOT found");
   if (!Display_Ok) return;
-  display.setRotation(DISPLAY_ROTATION);
+  display.setRotation(Disp_Rotation);
   display.setTextColor(SSD1306_WHITE);
   display.cp437(true);
   Display_ShowMessage("PlantStation", "starting...");
@@ -152,7 +152,7 @@ static void Display_ScreenAccessPoint() {
   display.print(AP_SSID);
   display.setCursor(0, 23);
   display.print("Pass: ");
-  display.print(AP_PASSWORD);
+  display.print(Ap_Pass);
   display.setCursor(0, 33);
   display.print("IP:   ");
   display.print(AP_IP());
@@ -200,6 +200,13 @@ void Display_Handle() {
   Display_StatusBar();
   Display_PageDots();
   display.display();
+}
+
+// Поворот изменили на панели
+void Display_ApplyRotation() {
+  if (!Display_Ok) return;
+  display.setRotation(Disp_Rotation);
+  Display_Dirty = true;
 }
 
 void Display_NextScreen() {

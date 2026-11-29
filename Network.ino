@@ -92,7 +92,7 @@ void Network_Start() {
   WiFi.persistent(false);
   WiFi.setHostname(HOSTNAME);
   WiFi.mode(STA_Configured() ? WIFI_AP_STA : WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  WiFi.softAP(AP_SSID, Ap_Pass.c_str());
   Serial.printf("AP \"%s\" started, IP %s\n", AP_SSID, AP_IP().c_str());
 
   // Ответ на plantstation.local для клиентов точки доступа, не умеющих mDNS
@@ -126,6 +126,17 @@ bool Wifi_StartScan() {
 void Network_Handle() {
   ArduinoOTA.handle();
   DnsServer.processNextRequest();
+
+  if (Ap_ApplyPending) {  // новый пароль точки доступа — через полсекунды после ответа странице
+    static unsigned long apSavedAt = 0;
+    if (apSavedAt == 0) apSavedAt = millis();
+    if (millis() - apSavedAt >= 500) {
+      apSavedAt = 0;
+      Ap_ApplyPending = false;
+      WiFi.softAP(AP_SSID, Ap_Pass.c_str());
+      Serial.println("AP restarted with new password");
+    }
+  }
 
   if (Wifi_ApplyPending) {
     static unsigned long savedAt = 0;

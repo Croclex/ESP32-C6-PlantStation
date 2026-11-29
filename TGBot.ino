@@ -9,7 +9,8 @@
 //   /version      — версия прошивки и наличие новой на GitHub
 //   /update       — установить новую прошивку
 // Уведомления (новая прошивка и т.п.) уходят в чат, который последним писал боту (запоминается во флеше).
-// Если в secrets.h задан TG_ALLOWED_CHAT_ID, бот отвечает только этому чату.
+// Токен и разрешённый чат задаются на веб-панели (Настройки → Telegram-бот), по умолчанию — из secrets.h.
+// Если разрешённый чат задан (не 0), бот отвечает только ему.
 //
 // Бот работает в отдельной задаче FreeRTOS: HTTPS-запрос к Telegram длится до нескольких секунд,
 // и в loop() он подвешивал бы кнопку, дисплей, веб-панель и отсчёт полива. Пока задача ждёт ответа
@@ -36,7 +37,29 @@ const unsigned long TG_RETRY_PERIOD = 30000UL;  // повтор подключе
 
 const char* const TG_DAYS[7] = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" };
 
-static bool TG_Configured() { return strlen(TG_TOKEN) > 0; }
+// Токен и чат, с которыми работает задача бота. Веб-панель меняет Tg_Token/Tg_AllowedChat (Settings.ino)
+// под TG_CfgMutex и поднимает TG_CfgChanged — задача сама забирает новые значения перед запросом.
+SemaphoreHandle_t TG_CfgMutex = nullptr;
+volatile bool TG_CfgChanged = false;
+volatile bool TG_HasToken = false;
+String TG_ActiveToken;
+int64_t TG_ActiveAllowed = 0;
+// Состояние для веб-панели: 0 — выключен, 1 — подключается, 2 — на связи, 3 — неверный токен, 4 — нет связи
+volatile uint8_t TG_Status = 0;
+char TG_BotName[40] = "";
+
+static bool TG_Configured() { return TG_HasToken; }
+
+// Вызывается из Settings_SetTelegram (loop) после сохранения нового токена/чата
+void TGBot_ApplySettings() {
+  if (!TG_CfgMutex) TG_CfgMutex = xSemaphoreCreateMutex();
+  xSemaphoreTake(TG_CfgMutex, portMAX_DELAY);
+  TG_CfgChanged = true;
+  xSemaphoreGive(TG_CfgMutex);
+  TG_HasToken = Tg_Token.length() > 0;
+  TG_Status = TG_HasToken ? 1 : 0;
+  TG_BotName[0] = 0;
+}
 
 static String TG_Hm(uint16_t minute) {
   char buf[6];
@@ -98,7 +121,7 @@ static void TGBot_LoadChat() {
     TG_NotifyChat = prefs.getLong64("tgChat", 0);
     prefs.end();
   }
-  if (TG_ALLOWED_CHAT_ID != 0) TG_NotifyChat = TG_ALLOWED_CHAT_ID;
+  if (Tg_AllowedChat != 0) TG_NotifyChat = Tg_AllowedChat;
 }
 
 // Поставить уведомление в очередь: уйдёт, как только бот будет на связи
@@ -129,7 +152,7 @@ static int TG_Request(const char* method, const String& json, String& body) {
   HTTPClient http;
   http.setTimeout((TG_LONG_POLL_S + 6) * 1000);  // дольше длинного опроса
   http.setReuse(true);  // соединение с сервером переиспользуется между опросами — меньше TLS-рукопожатий
-  if (http.begin(client, String("https://api.telegram.org/bot") + TG_TOKEN + "/" + method)) {
+  if (http.begin(client, String("https://api.telegram.org/bot") + TG_ActiveToken + "/" + method)) {
     http.addHeader("Content-Type", "application/json");
     code = http.POST(json);
     body = code > 0 ? http.getString() : String();
@@ -183,12 +206,21 @@ static bool TG_Connect() {
   String body;
   int code = TG_Request("getMe", "{}", body);
   if (code == 401 || code == 404) {
-    Serial.println("Telegram: неверный токен TG_TOKEN в secrets.h, retry in 30 s");
+    Serial.println("Telegram: неверный токен, retry in 30 s");
+    TG_Status = 3;
     return false;
   }
   if (code != 200) {
     Serial.printf("Can't reach Telegram (HTTP %d), retry in 30 s\n", code);
+    TG_Status = 4;
     return false;
+  }
+  {  // имя бота — для статуса на веб-панели
+    StaticJsonDocument<64> filter;
+    filter["result"]["username"] = true;
+    StaticJsonDocument<256> me;
+    if (!deserializeJson(me, body, DeserializationOption::Filter(filter)))
+      strlcpy(TG_BotName, me["result"]["username"] | "", sizeof(TG_BotName));
   }
   if (TG_Request("getUpdates", "{\"offset\":-1,\"limit\":1,\"timeout\":0}", body) == 200) {
     StaticJsonDocument<64> filter;
@@ -197,7 +229,8 @@ static bool TG_Connect() {
     if (!deserializeJson(doc, body, DeserializationOption::Filter(filter)) && !doc["result"][0].isNull())
       TG_LastUpdateId = doc["result"][0]["update_id"].as<long long>();
   }
-  Serial.println("Telegram bot connected");
+  Serial.printf("Telegram bot @%s connected\n", TG_BotName);
+  TG_Status = 2;
   return true;
 }
 
@@ -222,12 +255,24 @@ static void TGBot_Task(void*) {
   unsigned long lastAction = 0;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(200));
+    if (TG_CfgChanged) {  // на панели сменили токен или чат — переподключаемся с новыми
+      xSemaphoreTake(TG_CfgMutex, portMAX_DELAY);
+      TG_ActiveToken = Tg_Token;
+      TG_ActiveAllowed = Tg_AllowedChat;
+      TG_CfgChanged = false;
+      xSemaphoreGive(TG_CfgMutex);
+      TG_Bot_Connected = false;
+      TG_LastUpdateId = 0;
+      lastAction = 0;
+      if (TG_ActiveAllowed != 0) TG_NotifyChat = TG_ActiveAllowed;
+    }
     if (!TG_Configured() || !STA_Connected() || OTA_InProgress) continue;
     unsigned long period = TG_Bot_Connected ? TG_POLL_PERIOD : TG_RETRY_PERIOD;
     if (lastAction != 0 && millis() - lastAction < period) continue;
     lastAction = millis();
 
     if (!TG_Bot_Connected) {
+      if (TG_Status != 3 && TG_Status != 4) TG_Status = 1;
       TG_Bot_Connected = TG_Connect();
       continue;
     }
@@ -241,7 +286,11 @@ static void TGBot_Task(void*) {
 // поэтому даже тяжёлое TLS-рукопожатие не задерживает кнопку и дисплей.
 void TGBot_Start() {
   TG_InitSync();
-  if (!TG_Configured()) return;
+  if (!TG_CfgMutex) TG_CfgMutex = xSemaphoreCreateMutex();
+  TG_ActiveToken = Tg_Token;
+  TG_ActiveAllowed = Tg_AllowedChat;
+  TG_HasToken = Tg_Token.length() > 0;
+  TG_Status = TG_HasToken ? 1 : 0;
   xTaskCreate(TGBot_Task, "tgbot", 16384, nullptr, tskIDLE_PRIORITY, nullptr);
 }
 
@@ -257,7 +306,7 @@ void TGBot_ReadMessages() {
   String text;
   if (!TG_GetMessage(chat, text)) return;
 
-  if (TG_ALLOWED_CHAT_ID != 0 && chat != TG_ALLOWED_CHAT_ID) {
+  if (TG_ActiveAllowed != 0 && chat != TG_ActiveAllowed) {
     Serial.printf("Telegram: ignored message from chat %lld\n", (long long)chat);
     return;
   }

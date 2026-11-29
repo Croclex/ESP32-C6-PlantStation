@@ -195,6 +195,26 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   box-shadow:0 0 6px rgba(var(--c),.25),0 0 18px rgba(var(--c),.18),inset 0 0 10px rgba(var(--c),.06)}
 @media(max-width:599px){:is(#modal .sheet,.sheet.wifi){border-bottom:0}}  /* снизу окно прилегает к краю экрана */
 .sheet.wifi h3{margin:0 0 4px;font-size:17px;text-align:center}
+/* окна настроек открываются поверх окна «Настройки» */
+#wifiModal,#tgModal,#apModal{z-index:11}
+/* ---------- Окно «Настройки»: строки разделов ---------- */
+.srows{display:flex;flex-direction:column;margin:8px 0 14px}
+.srow{display:flex;align-items:center;gap:12px;padding:11px 4px;text-align:left;border-bottom:1px solid var(--line);width:100%}
+.srow:last-child{border-bottom:0}
+.srow .si{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(var(--glow),.14);color:var(--green-dark)}
+.srow .si svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.srow .sx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.srow .sx b{font-size:15px;font-weight:600}
+.srow .sx span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .sx span.ok{color:var(--green-dark)}.srow .sx span.bad{color:var(--red)}.srow .sx span.warn{color:rgb(var(--warn))}
+.srow .chev{flex:none;color:var(--muted);font-size:20px;line-height:1}
+.srow select{flex:none;max-width:52%;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit;font-size:14px}
+.tzhint{font-size:12px;color:var(--muted);margin:-8px 4px 8px 50px}
+.tzhint button{color:var(--green-dark);font-weight:600;font-size:12px;padding:0}
+.seg{flex:none;display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:2px}
+.seg button{padding:6px 10px;border-radius:8px;font-size:13px;color:var(--muted)}
+.seg button.on{background:var(--green);color:#fff;font-weight:600}
+.warnbox{font-size:12px;color:rgb(var(--warn));margin:0 0 12px}
 .wst{text-align:center;color:var(--muted);font-size:14px;margin:0 0 14px;min-height:1.3em}
 .wst.ok{color:var(--green-dark)}.wst.bad{color:var(--red)}
 .fld{margin-bottom:12px}
@@ -382,7 +402,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
       <div class="date" id="date">&nbsp;</div>
     </div>
     <div class="actions">
-      <button class="icon-btn" id="wifiBtn" aria-label="Wi-Fi"></button>
+      <button class="icon-btn" id="setBtn" aria-label="Settings"></button>
       <button class="icon-btn" id="langBtn" aria-label="Language"></button>
       <button class="icon-btn" id="themeBtn" aria-label="Theme"></button>
     </div>
@@ -431,6 +451,54 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
     </div>
   </div>
 </div>
+<div class="modal" id="setModal">
+  <div class="sheet wifi">
+    <h3 data-t="setTitle"></h3>
+    <div class="srows">
+      <button class="srow" id="rowWifi" type="button"><span class="si" id="icoWifi"></span>
+        <span class="sx"><b data-t="setWifi"></b><span id="rowWifiSt"></span></span><span class="chev">›</span></button>
+      <button class="srow" id="rowTg" type="button"><span class="si" id="icoTg"></span>
+        <span class="sx"><b data-t="setTg"></b><span id="rowTgSt"></span></span><span class="chev">›</span></button>
+      <button class="srow" id="rowAp" type="button"><span class="si" id="icoAp"></span>
+        <span class="sx"><b data-t="setAp"></b><span id="rowApSt"></span></span><span class="chev">›</span></button>
+      <div class="srow"><span class="si" id="icoTz"></span>
+        <span class="sx"><b data-t="setTz"></b><span id="rowTzSt"></span></span><select id="tzSel" aria-label="Time zone"></select></div>
+      <div class="tzhint" id="tzHint" hidden></div>
+      <div class="srow"><span class="si" id="icoRot"></span>
+        <span class="sx"><b data-t="setRot"></b><span data-t="setRotSub"></span></span>
+        <div class="seg"><button type="button" id="rot0" data-t="rotNormal"></button><button type="button" id="rot2">180°</button></div></div>
+    </div>
+    <div class="dlg-btns"><button id="setClose" type="button" data-t="close"></button></div>
+  </div>
+</div>
+
+<div class="modal" id="tgModal">
+  <form class="sheet wifi" id="tgForm" autocomplete="off" novalidate>
+    <h3 data-t="setTg"></h3>
+    <p class="wst" id="tgSt"></p>
+    <div class="fld"><span data-t="tgToken"></span>
+      <div class="row"><input id="tgToken" type="password" maxlength="64" autocapitalize="off" spellcheck="false" autocomplete="off">
+        <button class="ico" id="tgEye" type="button" aria-label="Show token"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <div class="fld"><span data-t="tgChat"></span>
+      <div class="row"><input id="tgChat" inputmode="numeric" maxlength="20" autocapitalize="off" spellcheck="false"></div></div>
+    <p class="hint" data-t="tgHint"></p>
+    <div class="dlg-btns"><button class="yes" type="submit" data-t="save"></button><button id="tgCancel" type="button" data-t="cancel"></button></div>
+    <button class="forget" id="tgOff" type="button" data-t="tgOffBtn"></button>
+  </form>
+</div>
+
+<div class="modal" id="apModal">
+  <form class="sheet wifi" id="apForm" autocomplete="off" novalidate>
+    <h3 data-t="setAp"></h3>
+    <p class="wst" id="apSsid"></p>
+    <div class="fld"><span data-t="apNewPass"></span>
+      <div class="row"><input id="apPass" type="password" maxlength="63" autocapitalize="off" spellcheck="false" autocomplete="new-password">
+        <button class="ico" id="apEye" type="button" aria-label="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+    <p class="warnbox" id="apWarn"></p>
+    <div class="dlg-btns"><button class="yes" type="submit" data-t="save"></button><button id="apCancel" type="button" data-t="cancel"></button></div>
+  </form>
+</div>
+
 <div class="modal" id="wifiModal">
   <form class="sheet wifi" id="wifiForm" autocomplete="off" novalidate>
     <h3 data-t="wifiTitle"></h3>
@@ -459,7 +527,18 @@ var T={
    wifiFail:"Could not connect to “%s” — check the password",wifiNone:"No network set",
    wifiScanning:"Searching…",wifiScanFail:"Search failed — type the name manually",wifiEmpty:"No networks found",
    wifiBadSsid:"Enter the network name",wifiBadPass:"Password must be 8–63 characters (or empty for an open network)",
-   wifiSaved:"Saved, connecting to “%s”",wifiForget:"Forget network",wifiForgot:"Network forgotten",
+   wifiSaved:"Saved, connecting to “%s”",
+   setTitle:"Settings",setWifi:"Home Wi-Fi",setTg:"Telegram bot",setAp:"Access point",setTz:"Time zone",setRot:"Display",
+   setRotSub:"image orientation",rotNormal:"Normal",close:"Close",setSaved:"Saved",
+   tgOk:"Connected as @%s",tgOkNoName:"Connected",tgConnecting:"Connecting…",tgBad:"Invalid token",tgNoNet:"No connection to Telegram",
+   tgOff:"Bot is off",tgToken:"Bot token",tgChat:"Chat ID (0 — reply to everyone)",tgKeep:"leave empty to keep the current one",
+   tgHint:"Get a token from @BotFather in Telegram. Your chat ID is shown by @userinfobot.",tgOffBtn:"Turn the bot off",
+   tgOffQ:"Turn the Telegram bot off? Notifications and commands will stop.",tgBadToken:"The token looks like 123456789:AAE…",
+   tgBadChat:"Chat ID must be a number",tgNeedToken:"Enter the bot token",tgSavedOff:"Bot turned off",
+   apSsid:"Network “%s”",apNewPass:"New password",apBad:"Password must be 8–63 characters",
+   apWarn:"After saving, the controller restarts its access point: devices connected to “%s” will disconnect. Reconnect with the new password.",
+   apSaved:"Password changed. Reconnect to “%s” with the new password",apSet:"Password set",
+   tzCustom:"Other: %s",tzPhone:"Your phone: %s.",tzApply:"Use it",wifiForget:"Forget network",wifiForgot:"Network forgotten",
    wifiForgetQ:"Forget “%s”? PlantStation will stay an access point only: no time sync, Telegram or updates until you set a network again.",
    reset:"Reset",resetQ:"Remove all watering times of pump %n? The change applies after “Save”.",fwNew:"Firmware v%s is available",
    fwInstalling:"Installing v%s, PlantStation will restart…",fwFailed:"Update to v%s failed",
@@ -478,7 +557,18 @@ var T={
    wifiFail:"Не удалось подключиться к «%s» — проверьте пароль",wifiNone:"Сеть не задана",
    wifiScanning:"Ищу сети…",wifiScanFail:"Не удалось найти сети — введите имя вручную",wifiEmpty:"Сетей не найдено",
    wifiBadSsid:"Введите имя сети",wifiBadPass:"Пароль — от 8 до 63 символов (или пустой для открытой сети)",
-   wifiSaved:"Сохранено, подключаюсь к «%s»",wifiForget:"Забыть сеть",wifiForgot:"Сеть забыта",
+   wifiSaved:"Сохранено, подключаюсь к «%s»",
+   setTitle:"Настройки",setWifi:"Домашняя сеть",setTg:"Telegram-бот",setAp:"Точка доступа",setTz:"Часовой пояс",setRot:"Дисплей",
+   setRotSub:"ориентация изображения",rotNormal:"Обычно",close:"Закрыть",setSaved:"Сохранено",
+   tgOk:"На связи как @%s",tgOkNoName:"На связи",tgConnecting:"Подключается…",tgBad:"Неверный токен",tgNoNet:"Нет связи с Telegram",
+   tgOff:"Бот выключен",tgToken:"Токен бота",tgChat:"ID чата (0 — отвечать всем)",tgKeep:"оставьте пустым, чтобы не менять",
+   tgHint:"Токен выдаёт @BotFather в Telegram. Свой ID чата можно узнать у @userinfobot.",tgOffBtn:"Выключить бота",
+   tgOffQ:"Выключить Telegram-бота? Уведомления и команды перестанут работать.",tgBadToken:"Токен выглядит так: 123456789:AAE…",
+   tgBadChat:"ID чата — это число",tgNeedToken:"Введите токен бота",tgSavedOff:"Бот выключен",
+   apSsid:"Сеть «%s»",apNewPass:"Новый пароль",apBad:"Пароль — от 8 до 63 символов",
+   apWarn:"После сохранения контроллер перезапустит точку доступа: устройства, подключённые к «%s», отключатся. Подключитесь заново с новым паролем.",
+   apSaved:"Пароль изменён. Подключитесь к «%s» с новым паролем",apSet:"Пароль задан",
+   tzCustom:"Другой: %s",tzPhone:"На телефоне: %s.",tzApply:"Применить",wifiForget:"Забыть сеть",wifiForgot:"Сеть забыта",
    wifiForgetQ:"Забыть сеть «%s»? PlantStation останется только точкой доступа: без синхронизации времени, Telegram и обновлений, пока не зададите сеть снова.",
    reset:"Сброс",resetQ:"Удалить все времена полива помпы %n? Изменение применится после «Сохранить».",fwNew:"Доступна прошивка v%s",
    fwInstalling:"Устанавливаю v%s, контроллер перезагрузится…",fwFailed:"Не удалось установить v%s",
@@ -737,7 +827,11 @@ $("pickOk").onclick=function(){
   lastPick=m;lastDur=dur;
   closePicker();render();
 };
-document.addEventListener("keydown",function(e){if(e.key==="Escape"){closePicker();closeWifi()}});
+document.addEventListener("keydown",function(e){
+  if(e.key!=="Escape")return;
+  var top=["tgModal","apModal","wifiModal","setModal","modal"].filter(function(id){return $(id).classList.contains("open")})[0];
+  if(top)closeModal($(top));
+});
 
 /* ---------- связь с контроллером ---------- */
 function toast(msg,err){
@@ -803,15 +897,14 @@ $("fwBtn").onclick=function(){
 var WIFI_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>';
 var WIFI_TEXT={ok:"wifiOk",connecting:"wifiConnecting",nossid:"wifiNoSsid",fail:"wifiFail",none:"wifiNone"};
 var wifiScanning=false;
-$("wifiBtn").innerHTML=WIFI_ICON;
 function renderWifi(){
   var w=state&&state.wifi;if(!w)return;
   var st=$("wifiSt"), txt=T[lang][WIFI_TEXT[w.st]||"wifiConnecting"].replace("%s",w.ssid||"").replace("%ip",state.sta||"");
   st.textContent=txt;
   st.className="wst"+(w.st==="ok"?" ok":w.st==="nossid"||w.st==="fail"?" bad":"");
-  $("wifiBtn").classList.toggle("off",w.st!=="ok");
-  $("wifiBtn").title=txt;
   $("wifiForget").hidden=!w.ssid;
+  var rs=$("rowWifiSt");rs.textContent=w.st==="ok"?txt.replace(/ · .*$/,""):txt;rs.className=st.className.replace("wst","").trim();
+  renderGear();
   var ap=state.ap||{};
   $("wifiHint").textContent=T[lang].wifiHint.replace("%ap",ap.ssid||"PlantStation").replace("%ip",ap.ip||"192.168.4.1");
 }
@@ -830,14 +923,142 @@ $("resetBtn").onclick=function(){
     animateChips=true;$("days")._html=null;renderAnimated();
   },220+old.length*20);
 };
-$("wifiBtn").onclick=function(){
-  tapFx(this);
+function openWifi(){
   $("wifiSsid").value=state&&state.wifi&&state.wifi.ssid||"";
   $("wifiPass").value="";$("wifiPass").type="password";
   renderWifi();
   openModal($("wifiModal"));
   wifiScan();
+}
+
+/* ---------- Окно «Настройки» (шестерёнка в шапке) ---------- */
+var ICO={
+  gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  wifi:WIFI_ICON,
+  tg:'<svg viewBox="0 0 24 24"><path d="M21.5 4.5 2.8 11.7c-.8.3-.8 1.4 0 1.7l4.6 1.6 1.8 5.5c.2.7 1.1.9 1.6.4l2.6-2.5 4.7 3.5c.6.4 1.4.1 1.6-.6L23 5.8c.2-.9-.7-1.6-1.5-1.3zM9.5 14.6l8.6-7.4-6.9 8.8"/></svg>',
+  ap:'<svg viewBox="0 0 24 24"><path d="M12 20v-6"/><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>',
+  tz:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  rot:'<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 17h6"/></svg>'
 };
+$("setBtn").innerHTML=ICO.gear;
+$("icoWifi").innerHTML=ICO.wifi;$("icoTg").innerHTML=ICO.tg;$("icoAp").innerHTML=ICO.ap;$("icoTz").innerHTML=ICO.tz;$("icoRot").innerHTML=ICO.rot;
+
+// Часовые пояса: IANA (для подсказки по телефону), POSIX TZ (его понимает ESP32), подписи
+var TZS=[
+ ["Europe/Kaliningrad","EET-2","Калининград","Kaliningrad"],["Europe/Moscow","MSK-3","Москва","Moscow"],
+ ["Europe/Minsk","<+03>-3","Минск","Minsk"],["Europe/Istanbul","<+03>-3","Стамбул","Istanbul"],
+ ["Europe/Samara","<+04>-4","Самара","Samara"],["Asia/Tbilisi","<+04>-4","Тбилиси","Tbilisi"],
+ ["Asia/Yerevan","<+04>-4","Ереван","Yerevan"],["Asia/Baku","<+04>-4","Баку","Baku"],["Asia/Dubai","<+04>-4","Дубай","Dubai"],
+ ["Asia/Yekaterinburg","<+05>-5","Екатеринбург","Yekaterinburg"],["Asia/Tashkent","<+05>-5","Ташкент","Tashkent"],
+ ["Asia/Almaty","<+05>-5","Алматы","Almaty"],["Asia/Omsk","<+06>-6","Омск","Omsk"],
+ ["Asia/Novosibirsk","<+07>-7","Новосибирск","Novosibirsk"],["Asia/Krasnoyarsk","<+07>-7","Красноярск","Krasnoyarsk"],
+ ["Asia/Irkutsk","<+08>-8","Иркутск","Irkutsk"],["Asia/Yakutsk","<+09>-9","Якутск","Yakutsk"],
+ ["Asia/Vladivostok","<+10>-10","Владивосток","Vladivostok"],["Asia/Magadan","<+11>-11","Магадан","Magadan"],
+ ["Asia/Kamchatka","<+12>-12","Камчатка","Kamchatka"],["Europe/Kyiv","EET-2EEST,M3.5.0/3,M10.5.0/4","Киев","Kyiv"],
+ ["Europe/Berlin","CET-1CEST,M3.5.0,M10.5.0/3","Берлин, Париж","Berlin, Paris"],
+ ["Europe/London","GMT0BST,M3.5.0/1,M10.5.0","Лондон","London"],
+ ["America/New_York","EST5EDT,M3.2.0,M11.1.0","Нью-Йорк","New York"],["UTC","UTC0","UTC","UTC"]
+];
+function tzOffset(posix){var m=/^(?:<[^>]+>|[A-Z]+)([-+]?\d+)/.exec(posix);if(!m)return"";var h=-parseInt(m[1],10);return"UTC"+(h>=0?"+":"")+h}
+function tzLabel(e){return e[lang==="ru"?2:3]+" ("+tzOffset(e[1])+")"}
+var settings=null;
+function renderGear(){
+  var w=state&&state.wifi, tg=state&&state.tg, bad=(w&&w.st!=="ok")||(tg&&(tg.st===3||tg.st===4));
+  $("setBtn").classList.toggle("off",!!bad);
+}
+function renderSettings(){
+  var t=T[lang];if(!settings)return;
+  var tg=state&&state.tg||settings.tg, ts=$("rowTgSt");
+  ts.textContent=tgStatusText(tg,settings.tg.token);
+  ts.className=!settings.tg.token?"":tg.st===2?"ok":tg.st===3||tg.st===4?"bad":"warn";
+  $("rowApSt").textContent="«"+settings.ap.ssid+"»";
+  // у нескольких городов одно смещение (Самара, Тбилиси, Ереван…): если совпадает с телефоном — показываем его город
+  var phone="";try{phone=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}
+  var pe=TZS.filter(function(e){return e[0]===phone})[0], hint=$("tzHint");
+  var pick=pe&&pe[1]===settings.tz?TZS.indexOf(pe):-1;
+  if(pick<0)TZS.some(function(e,i){if(e[1]===settings.tz){pick=i;return true}});
+  var sel=$("tzSel"), h="";
+  TZS.forEach(function(e,i){h+='<option value="'+i+'"'+(i===pick?" selected":"")+">"+tzLabel(e)+"</option>"});
+  if(pick<0)h='<option value="custom" selected>'+t.tzCustom.replace("%s",settings.tz)+"</option>"+h;
+  sel.innerHTML=h;
+  $("rowTzSt").textContent=pick>=0?tzOffset(settings.tz):settings.tz;
+  // подсказка: пояс телефона, если он из списка и отличается от текущего
+  if(pe&&pe[1]!==settings.tz){hint.innerHTML="";hint.appendChild(document.createTextNode(t.tzPhone.replace("%s",tzLabel(pe))+" "));
+    var b=document.createElement("button");b.type="button";b.textContent=t.tzApply;b.onclick=function(){saveSettings({tz:pe[1]})};hint.appendChild(b);hint.hidden=false}
+  else hint.hidden=true;
+  $("rot0").classList.toggle("on",settings.rot!==2);$("rot2").classList.toggle("on",settings.rot===2);
+}
+function tgStatusText(tg,hasToken){
+  var t=T[lang];if(!hasToken||!tg||tg.st===0)return t.tgOff;
+  return tg.st===2?(tg.bot?t.tgOk.replace("%s",tg.bot):t.tgOkNoName):tg.st===3?t.tgBad:tg.st===4?t.tgNoNet:t.tgConnecting;
+}
+function loadSettings(){
+  return fetch("/api/settings",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){settings=d;renderSettings()}).catch(function(){});
+}
+function saveSettings(params,okMsg){
+  return fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(params).toString()})
+    .then(function(r){if(!r.ok)throw 0;return r.json()})
+    .then(function(d){settings=d;renderSettings();toast(okMsg||T[lang].setSaved);return true})
+    .catch(function(){toast(T[lang].saveErr,true);return false});
+}
+$("setBtn").onclick=function(){tapFx(this);renderSettings();openModal($("setModal"));loadSettings()};
+$("setClose").onclick=function(){closeModal($("setModal"))};
+$("setModal").addEventListener("click",function(e){if(e.target===this)closeModal(this)});
+$("rowWifi").onclick=openWifi;
+$("tzSel").onchange=function(){var v=this.value;if(v!=="custom")saveSettings({tz:TZS[+v][1]})};
+$("rot0").onclick=function(){if(settings&&settings.rot!==0)saveSettings({rot:0})};
+$("rot2").onclick=function(){if(settings&&settings.rot!==2)saveSettings({rot:2})};
+
+// Telegram-бот
+function renderTg(){
+  if(!settings)return;
+  var t=T[lang], tg=state&&state.tg||settings.tg, st=$("tgSt");
+  st.textContent=tgStatusText(tg,settings.tg.token);
+  st.className="wst"+(!settings.tg.token?"":tg.st===2?" ok":tg.st===3||tg.st===4?" bad":"");
+  $("tgToken").placeholder=settings.tg.token?t.tgKeep:"123456789:AAE…";
+  $("tgOff").hidden=!settings.tg.token;
+}
+$("rowTg").onclick=function(){
+  $("tgToken").value="";$("tgToken").type="password";
+  $("tgChat").value=settings?settings.tg.chat:"0";
+  renderTg();openModal($("tgModal"));
+};
+$("tgEye").onclick=function(){var p=$("tgToken");p.type=p.type==="password"?"text":"password"};
+$("tgCancel").onclick=function(){closeModal($("tgModal"))};
+$("tgModal").addEventListener("click",function(e){if(e.target===this)closeModal(this)});
+$("tgForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  var t=T[lang], token=$("tgToken").value.trim(), chat=$("tgChat").value.trim()||"0";
+  if(!token&&!(settings&&settings.tg.token)){toast(t.tgNeedToken,true);$("tgToken").focus();return}
+  if(token&&!/^\d{5,}:[\w-]{20,}$/.test(token)){toast(t.tgBadToken,true);$("tgToken").focus();return}
+  if(!/^-?\d+$/.test(chat)){toast(t.tgBadChat,true);$("tgChat").focus();return}
+  saveSettings({tgToken:token,tgChat:chat}).then(function(ok){
+    if(!ok)return;if(state)state.tg={st:1,bot:""};closeModal($("tgModal"));renderSettings();renderGear();
+  });
+});
+$("tgOff").onclick=function(){
+  if(!confirm(T[lang].tgOffQ))return;
+  saveSettings({tgOff:"1"},T[lang].tgSavedOff).then(function(ok){if(ok){if(state)state.tg={st:0,bot:""};closeModal($("tgModal"));renderSettings();renderGear()}});
+};
+
+// Точка доступа
+$("rowAp").onclick=function(){
+  if(!settings)return;
+  var t=T[lang];
+  $("apSsid").textContent=t.apSsid.replace("%s",settings.ap.ssid);
+  $("apWarn").textContent=t.apWarn.replace("%s",settings.ap.ssid);
+  $("apPass").value="";$("apPass").type="password";
+  openModal($("apModal"));
+};
+$("apEye").onclick=function(){var p=$("apPass");p.type=p.type==="password"?"text":"password"};
+$("apCancel").onclick=function(){closeModal($("apModal"))};
+$("apModal").addEventListener("click",function(e){if(e.target===this)closeModal(this)});
+$("apForm").addEventListener("submit",function(e){
+  e.preventDefault();
+  var t=T[lang], pass=$("apPass").value;
+  if(pass.length<8||pass.length>63){toast(t.apBad,true);$("apPass").focus();return}
+  saveSettings({apPass:pass},t.apSaved.replace("%s",settings.ap.ssid)).then(function(ok){if(ok)closeModal($("apModal"))});
+});
 $("wifiCancel").onclick=closeWifi;
 $("wifiModal").addEventListener("click",function(e){if(e.target===this)closeWifi()});
 $("wifiEye").onclick=function(){var p=$("wifiPass");p.type=p.type==="password"?"text":"password"};
@@ -906,7 +1127,9 @@ $("wifiForm").addEventListener("submit",function(e){
 });
 
 function renderState(){
-  renderFw();renderWifi();
+  renderFw();renderWifi();renderGear();
+  if($("setModal").classList.contains("open"))renderSettings();
+  if($("tgModal").classList.contains("open"))renderTg();
   var t=T[lang], nt=$("nextTime"), np=$("nextPump"), box=$("next");
   box.classList.remove("running");
   if(!online){nt.textContent="--:--";np.textContent=t.offline;np.className="pumpline offline";return}

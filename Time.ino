@@ -1,5 +1,5 @@
 // Часы реального времени DS3231 (I2C 0x68) + синхронизация с NTP через домашнюю сеть.
-// В DS3231 хранится МЕСТНОЕ время (TIMEZONE). Системные часы ESP32 выставляются из DS3231
+// В DS3231 хранится МЕСТНОЕ время (часовой пояс Tz_Posix — настройка на панели, по умолчанию TIMEZONE). Системные часы ESP32 выставляются из DS3231
 // при старте и подстраиваются раз в час; NTP раз в сутки обновляет и системные часы, и DS3231.
 
 #define DS3231_ADDRESS 0x68
@@ -28,7 +28,7 @@ static void RTC_WriteRegister(uint8_t reg, uint8_t value) {
 }
 
 void Time_Start() {
-  setenv("TZ", TIMEZONE, 1);
+  setenv("TZ", Tz_Posix.c_str(), 1);
   tzset();
 
   Wire.beginTransmission(DS3231_ADDRESS);
@@ -83,7 +83,7 @@ void RTC_Write(const struct tm& t) {
 bool RTC_ToSystem() {
   struct tm t;
   if (!RTC_Read(t)) return false;
-  time_t epoch = mktime(&t);  // местное время -> UTC с учётом TIMEZONE
+  time_t epoch = mktime(&t);  // местное время -> UTC с учётом часового пояса
   struct timeval tv = { epoch, 0 };
   settimeofday(&tv, nullptr);
   Time_Valid = true;
@@ -113,8 +113,17 @@ void NTP_Start() {
     sntp_set_sync_interval(NTP_SYNC_PERIOD);
     NTP_Started = true;
   }
-  configTzTime(TIMEZONE, NTP_SERVER);  // (пере)запускает SNTP — запрос времени сразу
+  configTzTime(Tz_Posix.c_str(), NTP_SERVER);  // (пере)запускает SNTP — запрос времени сразу
   Serial.println("NTP sync requested");
+}
+
+// Сменили часовой пояс на панели: системные часы идут в UTC и не меняются, а местное время
+// в DS3231 переписываем под новый пояс (иначе после перезагрузки время сдвинется).
+void Time_ApplyTimezone() {
+  setenv("TZ", Tz_Posix.c_str(), 1);
+  tzset();
+  struct tm now;
+  if (Time_Now(now)) RTC_Write(now);
 }
 
 void Time_Handle() {

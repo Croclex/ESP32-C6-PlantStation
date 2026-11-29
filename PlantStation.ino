@@ -27,6 +27,7 @@
 //    Display.ino   — экраны OLED и сенсорная кнопка
 //    TGBot.ino     — Telegram-бот
 //    FW_Update.ino — обновление прошивки с GitHub Releases
+//    Settings.ino  — настройки с панели: часовой пояс, пароль точки, поворот дисплея, Telegram
 // ============================================================================
 
 #include <WiFi.h>
@@ -55,6 +56,7 @@ void setup() {
   Serial.println("\nPlantStation starting");
 
   Pumps_Start();  // первым делом — все помпы выключены
+  Settings_Load();  // часовой пояс, пароль точки, поворот дисплея, Telegram (NVS)
 
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
   Wire.setClock(400000);
@@ -65,8 +67,8 @@ void setup() {
   Schedule_Load();     // расписание из NVS
   Network_Start();     // AP + STA + mDNS + OTA
   WebPanel_Start();
-  FWUpdate_Start();    // итог прошлого обновления -> в Telegram
   TGBot_Start();       // Telegram-бот — в своей задаче, не тормозит loop()
+  FWUpdate_Start();    // итог прошлого обновления -> в Telegram (бот уже знает токен)
 
   Serial.println("Ready");
 }
