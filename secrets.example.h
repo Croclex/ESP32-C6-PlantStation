@@ -4,7 +4,7 @@
 
 // Точка доступа, которую раздаёт ESP32-C6 (веб-страница: http://192.168.4.1)
 #define AP_SSID       "PlantStation"
-#define AP_PASSWORD   "change-me"   // минимум 8 символов
+#define AP_PASSWORD   "PlantStation"   // минимум 8 символов
 
 // Домашняя сеть по умолчанию — пока её не задали на веб-панели (значок Wi-Fi в шапке).
 // Нужна для времени (NTP), Telegram и обновлений. Оставьте "" если её нет.
@@ -12,7 +12,7 @@
 #define STA_PASSWORD  ""
 
 // Пароль для прошивки по воздуху (Arduino IDE спросит его при загрузке через сетевой порт)
-#define OTA_PASSWORD  "change-me"
+#define OTA_PASSWORD  "PlantStation"
 
 // Telegram-бот: токен от @BotFather. Пусто — бот выключен.
 // Нужен отдельный бот: два устройства с одним токеном мешают друг другу получать сообщения.
