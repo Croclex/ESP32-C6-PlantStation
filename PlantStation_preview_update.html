@@ -72,6 +72,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   background:var(--card);border:2px solid var(--ring);color:var(--muted);
   transition:background-color .3s ease,border-color .3s ease,color .3s ease,transform .2s ease}
 .pump .dot svg{width:66%;height:66%}
+/* кнопка сброса времён выбранной помпы — в конце ряда */
+.pump.reset .dot{--c:255,59,48!important;color:var(--red);border-color:rgba(255,59,48,.45)!important}
+.pump.reset:disabled .dot{transform:none!important;box-shadow:none!important}
+.pump.reset .dot svg{width:46%;height:46%}
+.pump.reset:disabled{opacity:.35;cursor:default}
+.pump.reset .n{font-size:12px}
 .pump.has .dot{border-color:var(--green);color:var(--green)}
 .pump.sel .dot{background:var(--green);border-color:var(--green);color:#fff}
 .pump.run .dot{animation:pulse 1.2s ease-in-out infinite}
@@ -171,7 +177,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 :root[data-theme="dark"] .icon-btn.off{--c:var(--warn)}
 .sheet.wifi{max-height:90vh;overflow-y:auto;padding-top:18px}
 :root[data-theme="dark"] .sheet.wifi{background:rgba(28,28,30,.5)}  /* окно Wi-Fi в тёмной теме — прозрачность 50% */
-#modal .sheet{background:var(--grad-light)}  /* светлая тема: фон окна — тот же градиент, что у страницы */
+#modal .sheet{background:#fff}  /* светлая тема: окно белое, блоки внутри — бледно-зелёные */
+:root[data-theme="light"] #modal .pgroup{background:#eef6ef}
+:root[data-theme="light"] #modal .pwheels::before{background:#fff}  /* полоса выбранного значения — белая на зелёном */
 :root[data-theme="dark"] #modal .sheet{background:rgba(28,28,30,.3)}  /* тёмная тема — прозрачность 70% */
 /* матовое стекло: то, что за окнами, размыто — фон просвечивает, но не мешает тексту */
 #modal .sheet,.sheet.wifi{-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2)}
@@ -209,6 +217,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .dlg-btns button{min-width:110px;padding:10px 16px;border-radius:12px;font-size:15px;font-weight:600;
   border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .dlg-btns button.yes{background:var(--green);border-color:var(--green);color:#fff}
+.forget{display:block;margin:12px auto 0;padding:6px 10px;color:var(--red);font-size:14px;font-weight:600}
+.forget[hidden]{display:none}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--text);
   color:var(--bg);padding:10px 18px;border-radius:20px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:20}
 .toast.show{opacity:1;transform:translateX(-50%)}
@@ -430,6 +440,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
         <button class="ico" id="wifiEye" type="button" aria-label="Show password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
     <p class="hint" id="wifiHint"></p>
     <div class="dlg-btns"><button class="yes" type="submit" data-t="save"></button><button id="wifiCancel" type="button" data-t="cancel"></button></div>
+    <button class="forget" id="wifiForget" type="button" data-t="wifiForget"></button>
   </form>
 </div>
 <div class="toast" id="toast"></div>
@@ -461,6 +472,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
     }
     if(url==="/api/wifi"&&opt&&opt.method==="POST"){
       var q=new URLSearchParams(opt.body);
+      if(q.get("forget")){window.__wifi={ssid:"",st:"none",conn:false,rssi:0,panel:true};return res({})}
       window.__wifi={ssid:q.get("ssid"),st:"connecting",conn:false,rssi:0,panel:true};
       setTimeout(function(){window.__wifi.st="ok";window.__wifi.conn=true;window.__wifi.rssi=-52},3000);
       return res({});
@@ -482,7 +494,9 @@ var T={
    wifiFail:"Could not connect to “%s” — check the password",wifiNone:"No network set",
    wifiScanning:"Searching…",wifiScanFail:"Search failed — type the name manually",wifiEmpty:"No networks found",
    wifiBadSsid:"Enter the network name",wifiBadPass:"Password must be 8–63 characters (or empty for an open network)",
-   wifiSaved:"Saved, connecting to “%s”",fwNew:"Firmware v%s is available",
+   wifiSaved:"Saved, connecting to “%s”",wifiForget:"Forget network",wifiForgot:"Network forgotten",
+   wifiForgetQ:"Forget “%s”? PlantStation will stay an access point only: no time sync, Telegram or updates until you set a network again.",
+   reset:"Reset",resetQ:"Remove all watering times of pump %n? The change applies after “Save”.",fwNew:"Firmware v%s is available",
    fwInstalling:"Installing v%s, PlantStation will restart…",fwFailed:"Update to v%s failed",
    fwConfirm:"Install firmware v%s? The controller will restart.",
    today:"today",tomorrow:"tomorrow",none:"No schedule",trigger:"Start time",duration:"Duration",sec:"s",updated:"Duration updated",
@@ -499,7 +513,9 @@ var T={
    wifiFail:"Не удалось подключиться к «%s» — проверьте пароль",wifiNone:"Сеть не задана",
    wifiScanning:"Ищу сети…",wifiScanFail:"Не удалось найти сети — введите имя вручную",wifiEmpty:"Сетей не найдено",
    wifiBadSsid:"Введите имя сети",wifiBadPass:"Пароль — от 8 до 63 символов (или пустой для открытой сети)",
-   wifiSaved:"Сохранено, подключаюсь к «%s»",fwNew:"Доступна прошивка v%s",
+   wifiSaved:"Сохранено, подключаюсь к «%s»",wifiForget:"Забыть сеть",wifiForgot:"Сеть забыта",
+   wifiForgetQ:"Забыть сеть «%s»? PlantStation останется только точкой доступа: без синхронизации времени, Telegram и обновлений, пока не зададите сеть снова.",
+   reset:"Сброс",resetQ:"Удалить все времена полива помпы %n? Изменение применится после «Сохранить».",fwNew:"Доступна прошивка v%s",
    fwInstalling:"Устанавливаю v%s, контроллер перезагрузится…",fwFailed:"Не удалось установить v%s",
    fwConfirm:"Установить прошивку v%s? Контроллер перезагрузится.",
    today:"сегодня",tomorrow:"завтра",none:"Нет расписания",trigger:"Время срабатывания",duration:"Длительность",sec:"с",updated:"Длительность обновлена",
@@ -586,6 +602,8 @@ function render(){
     pb[i].setAttribute("aria-label",t.pump+" "+(i+1));
   }
 
+  var curHas=cur&&cur.pumps[sel].days.some(function(x){return x.length});
+  $("resetBtn").disabled=!curHas;
   var td=today();
   html="";
   for(d=0;d<DAYS;d++){
@@ -666,9 +684,11 @@ function updateFades(){updateFade($("pumps"))}
 $("pumps").addEventListener("scroll",function(){updateFade($("pumps"))},{passive:true});
 window.addEventListener("resize",updateFades);
 
+var RESET_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg>';
 (function(){  // кнопки помп создаются один раз
   var h="";
   for(var i=0;i<PUMPS;i++)h+='<button class="pump" data-p="'+i+'"><span class="dot">'+DROP+'</span><span class="n">'+(i+1)+'</span></button>';
+  h+='<button class="pump reset" id="resetBtn"><span class="dot">'+RESET_ICON+'</span><span class="n" data-t="reset"></span></button>';
   $("pumps").innerHTML=h;
 })();
 function scrollPumpIntoView(i){
@@ -826,10 +846,25 @@ function renderWifi(){
   st.className="wst"+(w.st==="ok"?" ok":w.st==="nossid"||w.st==="fail"?" bad":"");
   $("wifiBtn").classList.toggle("off",w.st!=="ok");
   $("wifiBtn").title=txt;
+  $("wifiForget").hidden=!w.ssid;
   var ap=state.ap||{};
   $("wifiHint").textContent=T[lang].wifiHint.replace("%ap",ap.ssid||"PlantStation").replace("%ip",ap.ip||"192.168.4.1");
 }
 function closeWifi(){closeModal($("wifiModal"))}
+$("resetBtn").onclick=function(){
+  if(!cur||switching)return;
+  tapFx(this.querySelector(".dot"));
+  if(!confirm(T[lang].resetQ.replace("%n",sel+1)))return;
+  armed=null;
+  var old=$("days").querySelectorAll(".chip"), i;
+  for(i=0;i<old.length;i++){old[i].classList.remove("enter");old[i].style.animationDelay=(i*20)+"ms";old[i].classList.add("leave")}
+  switching=true;  // пока времена гаснут, таблицу не перерисовываем
+  setTimeout(function(){
+    switching=false;
+    cur.pumps[sel].days=[[],[],[],[],[],[],[]];
+    animateChips=true;$("days")._html=null;renderAnimated();
+  },220+old.length*20);
+};
 $("wifiBtn").onclick=function(){
   tapFx(this);
   $("wifiSsid").value=state&&state.wifi&&state.wifi.ssid||"";
@@ -843,7 +878,9 @@ $("wifiModal").addEventListener("click",function(e){if(e.target===this)closeWifi
 $("wifiEye").onclick=function(){var p=$("wifiPass");p.type=p.type==="password"?"text":"password"};
 $("wifiScan").onclick=wifiScan;
 // Поиск сетей идёт на плате в фоне: запускаем и спрашиваем результат раз в секунду (до 15 раз)
-function wifiScan(){
+var retried=false;
+function wifiScan(again){
+  if(again!==true)retried=false;
   if(wifiScanning)return;
   wifiScanning=true;$("wifiScan").classList.add("spin");
   var list=$("wifiNets"), tries=0;
@@ -851,6 +888,7 @@ function wifiScan(){
   function done(){wifiScanning=false;$("wifiScan").classList.remove("spin")}
   function show(r){
     done();
+    if((!r.nets||r.error)&&!retried){retried=true;wifiScan(true);return}  // одна повторная попытка
     if(!r.nets||r.error){msg("wifiScanFail");return}
     if(!r.nets.length){msg("wifiEmpty");return}
     list.innerHTML="";
@@ -873,9 +911,21 @@ function wifiScan(){
     }).catch(function(){done();msg("wifiScanFail")});
   }
   msg("wifiScanning");
-  fetch("/api/wifi/scan?start=1",{cache:"no-store"}).then(function(){setTimeout(poll,1000)})
+  fetch("/api/wifi/scan?start=1",{cache:"no-store"}).then(function(r){return r.json()}).then(function(r){
+    if(r.error)show(r);else setTimeout(poll,1000);
+  })
     .catch(function(){done();msg("wifiScanFail")});
 }
+$("wifiForget").onclick=function(){
+  var t=T[lang], w=state&&state.wifi;if(!w||!w.ssid)return;
+  if(!confirm(t.wifiForgetQ.replace("%s",w.ssid)))return;
+  fetch("/api/wifi",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"forget=1"})
+    .then(function(r){
+      if(!r.ok){toast(t.saveErr,true);return}
+      closeWifi();toast(t.wifiForgot);
+      w.ssid="";w.st="none";state.sta="";renderWifi();
+    }).catch(function(){toast(t.offline,true)});
+};
 $("wifiForm").addEventListener("submit",function(e){
   e.preventDefault();
   var t=T[lang], ssid=$("wifiSsid").value.trim(), pass=$("wifiPass").value;

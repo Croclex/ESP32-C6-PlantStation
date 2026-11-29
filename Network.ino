@@ -2,7 +2,8 @@
 // mDNS (plantstation.local), DNS-ответ для того же имени в AP и OTA из Arduino IDE.
 
 // Данные домашней сети вводятся на веб-панели (значок Wi-Fi в шапке) и хранятся в NVS.
-// Пока их там нет, используются STA_SSID / STA_PASSWORD из secrets.h.
+// Пока их там нет, используются STA_SSID / STA_PASSWORD из secrets.h. «Забыть сеть» сохраняет
+// пустое имя — тогда контроллер работает только как точка доступа (secrets.h уже не используется).
 #define WIFI_NVS_NAMESPACE "plantstation"
 
 DNSServer DnsServer;
@@ -11,6 +12,7 @@ bool STA_WasConnected = false;
 String Sta_Ssid, Sta_Pass;
 bool Sta_FromNvs = false;          // данные взяты из NVS (введены на панели), а не из secrets.h
 bool Wifi_ApplyPending = false;    // новые данные сохранены — переподключиться из loop()
+unsigned long Wifi_ScanPausedAt = 0;  // когда остановили попытки подключения ради поиска (0 — не останавливали)
 volatile uint8_t Sta_FailReason = 0;  // почему не подключились: 0 — нет данных, 1 — сеть не найдена, 2 — неверный пароль
 
 // Состояние для веб-панели: "ok" | "connecting" | "nossid" | "fail" | "none"
@@ -51,7 +53,8 @@ static void Wifi_LoadCredentials() {
   }
 }
 
-// Сохранить данные домашней сети (пустой пароль — открытая сеть). Переподключение — из loop(),
+// Сохранить данные домашней сети (пустой пароль — открытая сеть, пустое имя — забыть сеть).
+// Переподключение — из loop(),
 // чтобы HTTP-ответ успел уйти: при подключении к роутеру точка доступа может сменить канал.
 bool Wifi_SaveCredentials(const String& ssid, const String& pass) {
   Preferences prefs;
@@ -70,6 +73,7 @@ bool Wifi_SaveCredentials(const String& ssid, const String& pass) {
 }
 
 static void Wifi_ApplyCredentials() {
+  Wifi_ScanPausedAt = 0;
   WiFi.disconnect();
   Sta_FailReason = 0;
   STA_WasConnected = false;
@@ -103,6 +107,22 @@ void Network_Start() {
   MDNS.addService("http", "tcp", 80);
 }
 
+// Поиск сетей. Пока контроллер безуспешно подключается к домашней сети (например, сменили пароль),
+// радиомодуль занят попытками и поиск сразу падает. Поэтому на время поиска попытки останавливаем,
+// а после — возобновляем. Возвращает false, если поиск не удалось запустить.
+
+bool Wifi_StartScan() {
+  if (STA_Configured() && WiFi.status() != WL_CONNECTED) {
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect();  // прекратить попытки; точка доступа продолжает работать
+    Wifi_ScanPausedAt = millis();
+  }
+  WiFi.scanDelete();
+  if (WiFi.scanNetworks(true) != WIFI_SCAN_FAILED) return true;
+  delay(100);  // одна повторная попытка
+  return WiFi.scanNetworks(true) != WIFI_SCAN_FAILED;
+}
+
 void Network_Handle() {
   ArduinoOTA.handle();
   DnsServer.processNextRequest();
@@ -118,6 +138,17 @@ void Network_Handle() {
 
   if (!STA_Configured()) return;
 
+  // Поиск закончился (или завис) — возобновляем попытки подключения к домашней сети
+  if (Wifi_ScanPausedAt) {
+    unsigned long since = millis() - Wifi_ScanPausedAt;
+    if ((since > 3000 && WiFi.scanComplete() != WIFI_SCAN_RUNNING) || since > 25000) {
+      Wifi_ScanPausedAt = 0;
+      WiFi.setAutoReconnect(true);
+      WiFi.begin(Sta_Ssid.c_str(), Sta_Pass.c_str());
+    }
+    return;
+  }
+
   bool connected = WiFi.status() == WL_CONNECTED;
   if (connected && !STA_WasConnected) {
     Serial.printf("Connected to \"%s\", IP %s\n", Sta_Ssid.c_str(), WiFi.localIP().toString().c_str());
@@ -128,7 +159,8 @@ void Network_Handle() {
 
   // Страховка, если автопереподключение не справилось
   static unsigned long lastTry = 0;
-  if (!connected && millis() - lastTry > STA_RETRY_PERIOD && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+  if (!connected && millis() - lastTry > STA_RETRY_PERIOD && WiFi.scanComplete() != WIFI_SCAN_RUNNING &&
+      !Wifi_ApplyPending) {
     lastTry = millis();
     WiFi.disconnect();
     WiFi.begin(Sta_Ssid.c_str(), Sta_Pass.c_str());

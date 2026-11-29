@@ -7,6 +7,7 @@
 //   POST /api/fw/install — установить найденную на GitHub прошивку (см. FW_Update.ino)
 //   GET  /api/wifi/scan  — сети вокруг (?start=1 запускает поиск, дальше опрос до готовности)
 //   POST /api/wifi       — сохранить домашнюю сеть (форма: ssid, pass; пустой pass — открытая сеть)
+//                          или forget=1 — забыть сеть (контроллер остаётся только точкой доступа)
 //
 // Формат тела POST /api/schedule (простой текст, без JSON-библиотек), по строке на помпу,
 // 7 полей через "|" (пн … вс), в каждом — поливы через запятую: <минуты_от_полуночи>:<секунды>
@@ -204,9 +205,8 @@ static void HandlePostTime() {
 // Поиск сетей идёт в фоне (несколько секунд), страница опрашивает результат
 static void HandleWifiScan() {
   if (Server.hasArg("start")) {
-    WiFi.scanDelete();
-    WiFi.scanNetworks(true);  // асинхронно
-    SendNoCache(200, "application/json", "{\"scanning\":true}");
+    if (Wifi_StartScan()) SendNoCache(200, "application/json", "{\"scanning\":true}");  // асинхронно
+    else SendNoCache(200, "application/json", "{\"nets\":[],\"error\":true}");
     return;
   }
   int n = WiFi.scanComplete();
@@ -244,6 +244,11 @@ static void HandleWifiScan() {
 }
 
 static void HandleWifiSave() {
+  if (Server.hasArg("forget")) {
+    if (Wifi_SaveCredentials("", "")) SendNoCache(200, "text/plain", "ok");
+    else SendNoCache(500, "text/plain", "NVS error");
+    return;
+  }
   String ssid = Server.arg("ssid");
   String pass = Server.arg("pass");
   ssid.trim();
