@@ -66,6 +66,7 @@ void setup() {
   Network_Start();     // AP + STA + mDNS + OTA
   WebPanel_Start();
   FWUpdate_Start();    // итог прошлого обновления -> в Telegram
+  TGBot_Start();       // Telegram-бот — в своей задаче, не тормозит loop()
 
   Serial.println("Ready");
 }
@@ -76,7 +77,6 @@ void loop() {
   Time_Handle();       // NTP -> DS3231, DS3231 -> системные часы
   Scheduler_Handle();  // запуск поливов по расписанию
   Pumps_Handle();      // очередь помп
-  TGBot_Handle();      // Telegram (только когда помпы не работают)
   FWUpdate_Handle();   // проверка/установка прошивки с GitHub
   Button_Handle();
   Display_Handle();

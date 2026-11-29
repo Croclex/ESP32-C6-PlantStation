@@ -20,6 +20,8 @@ String FW_LatestVersion = "";  // версия новее текущей, най
 String FW_LatestUrl = "";      // ссылка на .bin этой версии
 String FW_State = "";          // "" | "installing" | "failed" — для веб-панели
 bool FW_InstallRequested = false;  // установку запускаем из loop(), а не из обработчика запроса
+volatile bool FW_CheckRequested = false;  // задача Telegram-бота просит loop() проверить GitHub
+volatile bool FW_CheckDone = false;
 
 static bool FW_RepoConfigured() {
   return strlen(GH_REPO) > 0 && strstr(GH_REPO, "your-login") == nullptr;
@@ -165,7 +167,13 @@ void FWUpdate_Install() {
 // Вызывать в loop()
 void FWUpdate_Handle() {
   static unsigned long lastCheck = 0;
-  if (!Pumps_Idle()) return;  // дождёмся конца полива
+  if (!Pumps_Idle()) return;  // дождёмся конца полива: проверка на секунду-две задерживает loop()
+  if (FW_CheckRequested) {      // /version или /update из Telegram — проверка здесь, в loop()
+    FW_CheckRequested = false;
+    FWUpdate_Check();
+    lastCheck = millis();
+    FW_CheckDone = true;
+  }
   if (FW_InstallRequested) {
     FW_InstallRequested = false;
     FWUpdate_Install();
@@ -178,10 +186,17 @@ void FWUpdate_Handle() {
   FWUpdate_Check();
 }
 
+// Для задачи Telegram-бота: попросить loop() проверить GitHub и дождаться результата (до 20 с).
+// Так FW_LatestVersion меняется только в loop() — его без гонок читают дисплей и веб-панель.
+void FWUpdate_CheckFromTask() {
+  FW_CheckDone = false;
+  FW_CheckRequested = true;
+  for (int i = 0; i < 200 && !FW_CheckDone; i++) vTaskDelay(pdMS_TO_TICKS(100));
+}
+
 // Запрос установки (Telegram /update или кнопка на панели). false — ставить нечего
 bool FWUpdate_Request() {
   if (FW_LatestVersion.length() == 0 || FW_State == "installing") return false;
-  FW_State = "";
-  FW_InstallRequested = true;
+  FW_InstallRequested = true;  // FW_State меняет только loop() (в FWUpdate_Install) — его читают дисплей и панель
   return true;
 }

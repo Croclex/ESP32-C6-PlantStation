@@ -11,17 +11,27 @@
 // Уведомления (новая прошивка и т.п.) уходят в чат, который последним писал боту (запоминается во флеше).
 // Если в secrets.h задан TG_ALLOWED_CHAT_ID, бот отвечает только этому чату.
 //
-// Запросы к Telegram блокируют loop() на время TLS-соединения, поэтому бот молчит,
-// пока работает помпа (иначе полив затянулся бы на эти секунды).
+// Бот работает в отдельной задаче FreeRTOS: HTTPS-запрос к Telegram длится до нескольких секунд,
+// и в loop() он подвешивал бы кнопку, дисплей, веб-панель и отсчёт полива. Пока задача ждёт ответа
+// сервера, loop() работает дальше. Общие данные: очередь уведомлений — под мьютексом; проверку
+// GitHub (/version, /update) задача не делает сама, а просит loop() и ждёт результата.
 
 #define TG_NVS_NAMESPACE "plantstation"
 
-bool TG_Bot_Connected = false;
+volatile bool TG_Bot_Connected = false;
+SemaphoreHandle_t TG_OutboxMutex = nullptr;  // очередь уведомлений пополняет loop(), отправляет задача бота
+SemaphoreHandle_t TG_NetMutex = nullptr;     // соединение с Telegram — одно на обе задачи
+
+static void TG_InitSync() {
+  if (!TG_OutboxMutex) TG_OutboxMutex = xSemaphoreCreateMutex();
+  if (!TG_NetMutex) TG_NetMutex = xSemaphoreCreateMutex();
+}
 int64_t TG_LastUpdateId = 0;  // последнее обработанное сообщение (getUpdates offset)
 int64_t TG_NotifyChat = 0;  // 0 — боту ещё никто не писал
 String TG_Outbox = "";      // уведомления, ждущие отправки
 
-const unsigned long TG_POLL_PERIOD = 3000UL;    // опрос новых сообщений
+const unsigned long TG_POLL_PERIOD = 300UL;     // пауза между длинными опросами
+const int TG_LONG_POLL_S = 10;                  // getUpdates держит запрос до 10 с и отвечает сразу, как придёт сообщение
 const unsigned long TG_RETRY_PERIOD = 30000UL;  // повтор подключения при ошибке
 
 const char* const TG_DAYS[7] = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" };
@@ -94,8 +104,11 @@ static void TGBot_LoadChat() {
 // Поставить уведомление в очередь: уйдёт, как только бот будет на связи
 void TGBot_Notify(const String& text) {
   if (!TG_Configured()) return;
+  TG_InitSync();
+  xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
   if (TG_Outbox.length()) TG_Outbox += "\n\n";
   TG_Outbox += text;
+  xSemaphoreGive(TG_OutboxMutex);
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +116,10 @@ void TGBot_Notify(const String& text) {
 // Возвращает HTTP-код (200 — успех, 401 — неверный токен, <0 — нет соединения), ответ — в body.
 // ---------------------------------------------------------------------------
 static int TG_Request(const char* method, const String& json, String& body) {
+  TG_InitSync();
+  xSemaphoreTake(TG_NetMutex, portMAX_DELAY);
+  int code = -1;
+  {
   static NetworkClientSecure client;
   static bool clientReady = false;
   if (!clientReady) {
@@ -110,13 +127,16 @@ static int TG_Request(const char* method, const String& json, String& body) {
     clientReady = true;
   }
   HTTPClient http;
-  http.setTimeout(8000);
+  http.setTimeout((TG_LONG_POLL_S + 6) * 1000);  // дольше длинного опроса
   http.setReuse(true);  // соединение с сервером переиспользуется между опросами — меньше TLS-рукопожатий
-  if (!http.begin(client, String("https://api.telegram.org/bot") + TG_TOKEN + "/" + method)) return -1;
-  http.addHeader("Content-Type", "application/json");
-  int code = http.POST(json);
-  body = code > 0 ? http.getString() : String();
-  http.end();
+  if (http.begin(client, String("https://api.telegram.org/bot") + TG_TOKEN + "/" + method)) {
+    http.addHeader("Content-Type", "application/json");
+    code = http.POST(json);
+    body = code > 0 ? http.getString() : String();
+    http.end();
+  }
+  }
+  xSemaphoreGive(TG_NetMutex);
   return code;
 }
 
@@ -136,7 +156,8 @@ static bool TG_GetMessage(int64_t& chat, String& text) {
   String body;
   int code = TG_Request("getUpdates",
                         "{\"offset\":" + String((long long)(TG_LastUpdateId + 1)) +
-                          ",\"limit\":1,\"timeout\":0,\"allowed_updates\":[\"message\"]}", body);
+                          ",\"limit\":1,\"timeout\":" + String(TG_LONG_POLL_S) +
+                          ",\"allowed_updates\":[\"message\"]}", body);
   if (code != 200) {
     Serial.printf("Telegram getUpdates: HTTP %d\n", code);
     TG_Bot_Connected = false;
@@ -180,28 +201,48 @@ static bool TG_Connect() {
   return true;
 }
 
-// Отправить очередь сейчас (если бот на связи и чат известен)
+// Отправить очередь сейчас (если бот на связи и чат известен). Можно звать из любой задачи.
 void TGBot_Flush() {
   TGBot_LoadChat();
-  if (!TG_Bot_Connected || TG_NotifyChat == 0 || TG_Outbox.length() == 0) return;
-  if (TG_SendMessage(TG_NotifyChat, TG_Outbox)) TG_Outbox = "";
+  TG_InitSync();
+  if (!TG_Bot_Connected || TG_NotifyChat == 0) return;
+  xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
+  String text = TG_Outbox;  // копия: пока идёт отправка, loop() может дописать новые уведомления
+  xSemaphoreGive(TG_OutboxMutex);
+  if (text.length() == 0 || !TG_SendMessage(TG_NotifyChat, text)) return;
+  xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
+  TG_Outbox = TG_Outbox.substring(text.length());  // убрать отправленное, дописанное оставить
+  if (TG_Outbox.startsWith("\n\n")) TG_Outbox = TG_Outbox.substring(2);
+  xSemaphoreGive(TG_OutboxMutex);
 }
 
-void TGBot_Handle() {
-  static unsigned long lastAction = 0;
-  if (!TG_Configured() || !STA_Connected() || !Pumps_Idle()) return;
+// Задача бота: длинный опрос Telegram (ожидание ответа не грузит процессор и не требует новых
+// TLS-рукопожатий каждые несколько секунд), при ошибке — повтор через TG_RETRY_PERIOD
+static void TGBot_Task(void*) {
+  unsigned long lastAction = 0;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(200));
+    if (!TG_Configured() || !STA_Connected() || OTA_InProgress) continue;
+    unsigned long period = TG_Bot_Connected ? TG_POLL_PERIOD : TG_RETRY_PERIOD;
+    if (lastAction != 0 && millis() - lastAction < period) continue;
+    lastAction = millis();
 
-  unsigned long period = TG_Bot_Connected ? TG_POLL_PERIOD : TG_RETRY_PERIOD;
-  if (lastAction != 0 && millis() - lastAction < period) return;
-  lastAction = millis();
-
-  if (!TG_Bot_Connected) {
-    TG_Bot_Connected = TG_Connect();
-    return;
+    if (!TG_Bot_Connected) {
+      TG_Bot_Connected = TG_Connect();
+      continue;
+    }
+    TGBot_ReadMessages();
+    TGBot_Flush();
   }
+}
 
-  TGBot_ReadMessages();
-  TGBot_Flush();
+// Запуск задачи бота (из setup). Стек побольше — TLS-рукопожатие требовательно к памяти.
+// Приоритет 0 (ниже loop() с приоритетом 1): бот получает процессор только в паузах loop(),
+// поэтому даже тяжёлое TLS-рукопожатие не задерживает кнопку и дисплей.
+void TGBot_Start() {
+  TG_InitSync();
+  if (!TG_Configured()) return;
+  xTaskCreate(TGBot_Task, "tgbot", 16384, nullptr, tskIDLE_PRIORITY, nullptr);
 }
 
 String TGBot_VersionText() {
@@ -247,10 +288,10 @@ void TGBot_ReadMessages() {
             "/version — версия прошивки\n"
             "/update — установить новую прошивку";
   } else if (text == "/version") {
-    FWUpdate_Check();  // свежая информация с GitHub
+    FWUpdate_CheckFromTask();  // свежая информация с GitHub (проверку выполняет loop)
     reply = TGBot_VersionText();
   } else if (text == "/update") {
-    if (FW_LatestVersion.length() == 0) FWUpdate_Check();
+    if (FW_LatestVersion.length() == 0) FWUpdate_CheckFromTask();
     if (FWUpdate_Request()) reply = "";  // ответит сама установка: «⏳ Устанавливаю…»
     else if (FW_State == "installing") reply = "Установка уже идёт";
     else reply = "Новой прошивки нет, установлена последняя: v" FW_VERSION;
