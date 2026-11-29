@@ -72,7 +72,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   background:var(--card);border:2px solid var(--ring);color:var(--muted);
   transition:background-color .3s ease,border-color .3s ease,color .3s ease,transform .2s ease}
 .pump .dot svg{width:66%;height:66%}
-/* кнопка сброса времён выбранной помпы — в конце ряда */
+/* кнопка сброса времён всех помп — в конце ряда */
 .pump.reset .dot{--c:255,59,48!important;color:var(--red);border-color:rgba(255,59,48,.45)!important}
 .pump.reset:disabled .dot{transform:none!important;box-shadow:none!important}
 .pump.reset .dot svg{width:46%;height:46%}
@@ -584,7 +584,7 @@ var T={
    apSaved:"Password changed. Reconnect to “%s” with the new password",apSet:"Password set",
    tzCustom:"Other: %s",tzPhone:"Your phone: %s.",tzApply:"Use it",wifiForget:"Forget network",wifiForgot:"Network forgotten",
    wifiForgetQ:"Forget “%s”? PlantStation will stay an access point only: no time sync, Telegram or updates until you set a network again.",
-   reset:"Reset",resetQ:"Remove all watering times of pump %n? The change applies after “Save”.",fwNew:"Firmware v%s is available",
+   reset:"Reset",resetQ:"Remove all watering times of all pumps? The change applies after “Save”.",fwNew:"Firmware v%s is available",
    fwInstalling:"Installing v%s, PlantStation will restart…",fwFailed:"Update to v%s failed",
    fwConfirm:"Install firmware v%s? The controller will restart.",
    today:"today",tomorrow:"tomorrow",none:"No schedule",trigger:"Start time",duration:"Duration",sec:"s",updated:"Duration updated",
@@ -614,7 +614,7 @@ var T={
    apSaved:"Пароль изменён. Подключитесь к «%s» с новым паролем",apSet:"Пароль задан",
    tzCustom:"Другой: %s",tzPhone:"На телефоне: %s.",tzApply:"Применить",wifiForget:"Забыть сеть",wifiForgot:"Сеть забыта",
    wifiForgetQ:"Забыть сеть «%s»? PlantStation останется только точкой доступа: без синхронизации времени, Telegram и обновлений, пока не зададите сеть снова.",
-   reset:"Сброс",resetQ:"Удалить все времена полива помпы %n? Изменение применится после «Сохранить».",fwNew:"Доступна прошивка v%s",
+   reset:"Сброс",resetQ:"Удалить все времена полива у всех помп? Изменение применится после «Сохранить».",fwNew:"Доступна прошивка v%s",
    fwInstalling:"Устанавливаю v%s, контроллер перезагрузится…",fwFailed:"Не удалось установить v%s",
    fwConfirm:"Установить прошивку v%s? Контроллер перезагрузится.",
    today:"сегодня",tomorrow:"завтра",none:"Нет расписания",trigger:"Время срабатывания",duration:"Длительность",sec:"с",updated:"Длительность обновлена",
@@ -701,8 +701,8 @@ function render(){
     pb[i].setAttribute("aria-label",t.pump+" "+(i+1));
   }
 
-  var curHas=cur&&cur.pumps[sel].days.some(function(x){return x.length});
-  $("resetBtn").disabled=!curHas;
+  var anyHas=cur&&cur.pumps.some(function(p){return p.days.some(function(x){return x.length})});
+  $("resetBtn").disabled=!anyHas;  // нечего сбрасывать — кнопка бледная
   var td=today();
   html="";
   for(d=0;d<DAYS;d++){
@@ -956,14 +956,14 @@ function closeWifi(){closeModal($("wifiModal"))}
 $("resetBtn").onclick=function(){
   if(!cur||switching)return;
   tapFx(this.querySelector(".dot"));
-  if(!confirm(T[lang].resetQ.replace("%n",sel+1)))return;
+  if(!confirm(T[lang].resetQ))return;
   armed=null;
   var old=$("days").querySelectorAll(".chip"), i;
   for(i=0;i<old.length;i++){old[i].classList.remove("enter");old[i].style.animationDelay=(i*20)+"ms";old[i].classList.add("leave")}
   switching=true;  // пока времена гаснут, таблицу не перерисовываем
   setTimeout(function(){
     switching=false;
-    cur.pumps[sel].days=[[],[],[],[],[],[],[]];
+    cur.pumps.forEach(function(p){p.days=[[],[],[],[],[],[],[]]});  // все помпы
     animateChips=true;$("days")._html=null;renderAnimated();
   },220+old.length*20);
 };
