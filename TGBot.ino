@@ -1,4 +1,7 @@
-// Telegram-бот (CTBot 2.1.x, ArduinoJson 6.x). Работает, когда есть подключение к домашней сети.
+// Telegram-бот (Bot API через HTTPS, ArduinoJson 6.x). Работает, когда есть подключение к домашней сети.
+// Свой небольшой клиент вместо библиотеки CTBot: она проверяет сервер по зашитому сертификату, который
+// Telegram сменил, — и соединение не устанавливалось. Здесь сертификат проверяется встроенным набором
+// корневых сертификатов ESP32 (как и при обновлении с GitHub), поэтому смена цепочки у Telegram не страшна.
 // Команды:
 //   /start, /help — список команд
 //   /status       — время, ближайший полив, работающая помпа, сеть
@@ -13,8 +16,8 @@
 
 #define TG_NVS_NAMESPACE "plantstation"
 
-CTBot TG_Bot;
 bool TG_Bot_Connected = false;
+int64_t TG_LastUpdateId = 0;  // последнее обработанное сообщение (getUpdates offset)
 int64_t TG_NotifyChat = 0;  // 0 — боту ещё никто не писал
 String TG_Outbox = "";      // уведомления, ждущие отправки
 
@@ -95,11 +98,93 @@ void TGBot_Notify(const String& text) {
   TG_Outbox += text;
 }
 
+// ---------------------------------------------------------------------------
+// Bot API: запрос POST https://api.telegram.org/bot<TOKEN>/<method> с JSON-телом.
+// Возвращает HTTP-код (200 — успех, 401 — неверный токен, <0 — нет соединения), ответ — в body.
+// ---------------------------------------------------------------------------
+static int TG_Request(const char* method, const String& json, String& body) {
+  static NetworkClientSecure client;
+  static bool clientReady = false;
+  if (!clientReady) {
+    client.useBuiltinCACertBundle();
+    clientReady = true;
+  }
+  HTTPClient http;
+  http.setTimeout(8000);
+  http.setReuse(true);  // соединение с сервером переиспользуется между опросами — меньше TLS-рукопожатий
+  if (!http.begin(client, String("https://api.telegram.org/bot") + TG_TOKEN + "/" + method)) return -1;
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(json);
+  body = code > 0 ? http.getString() : String();
+  http.end();
+  return code;
+}
+
+static bool TG_SendMessage(int64_t chat, const String& text) {
+  DynamicJsonDocument doc(text.length() + 128);  // ArduinoJson экранирует кавычки и переводы строк в тексте
+  doc["chat_id"] = chat;
+  doc["text"] = text;
+  String json, body;
+  serializeJson(doc, json);
+  int code = TG_Request("sendMessage", json, body);
+  if (code != 200) Serial.printf("Telegram sendMessage: HTTP %d\n", code);
+  return code == 200;
+}
+
+// Следующее непрочитанное сообщение. false — сообщений нет или ошибка (тогда TG_Bot_Connected = false)
+static bool TG_GetMessage(int64_t& chat, String& text) {
+  String body;
+  int code = TG_Request("getUpdates",
+                        "{\"offset\":" + String((long long)(TG_LastUpdateId + 1)) +
+                          ",\"limit\":1,\"timeout\":0,\"allowed_updates\":[\"message\"]}", body);
+  if (code != 200) {
+    Serial.printf("Telegram getUpdates: HTTP %d\n", code);
+    TG_Bot_Connected = false;
+    return false;
+  }
+  StaticJsonDocument<128> filter;
+  filter["result"][0]["update_id"] = true;
+  filter["result"][0]["message"]["chat"]["id"] = true;
+  filter["result"][0]["message"]["text"] = true;
+  DynamicJsonDocument doc(2048);
+  if (deserializeJson(doc, body, DeserializationOption::Filter(filter))) return false;
+  JsonObject u = doc["result"][0];
+  if (u.isNull()) return false;
+  TG_LastUpdateId = u["update_id"].as<long long>();
+  chat = u["message"]["chat"]["id"].as<long long>();
+  text = u["message"]["text"] | "";
+  return text.length() > 0;  // фото, стикеры и т.п. пропускаем
+}
+
+// Проверка токена и связи. Заодно пропускает сообщения, пришедшие пока контроллер был выключен,
+// чтобы после перезагрузки не выполнить заново старую команду (например, /update).
+static bool TG_Connect() {
+  String body;
+  int code = TG_Request("getMe", "{}", body);
+  if (code == 401 || code == 404) {
+    Serial.println("Telegram: неверный токен TG_TOKEN в secrets.h, retry in 30 s");
+    return false;
+  }
+  if (code != 200) {
+    Serial.printf("Can't reach Telegram (HTTP %d), retry in 30 s\n", code);
+    return false;
+  }
+  if (TG_Request("getUpdates", "{\"offset\":-1,\"limit\":1,\"timeout\":0}", body) == 200) {
+    StaticJsonDocument<64> filter;
+    filter["result"][0]["update_id"] = true;
+    StaticJsonDocument<256> doc;
+    if (!deserializeJson(doc, body, DeserializationOption::Filter(filter)) && !doc["result"][0].isNull())
+      TG_LastUpdateId = doc["result"][0]["update_id"].as<long long>();
+  }
+  Serial.println("Telegram bot connected");
+  return true;
+}
+
 // Отправить очередь сейчас (если бот на связи и чат известен)
 void TGBot_Flush() {
   TGBot_LoadChat();
   if (!TG_Bot_Connected || TG_NotifyChat == 0 || TG_Outbox.length() == 0) return;
-  if (TG_Bot.sendMessage(TG_NotifyChat, TG_Outbox)) TG_Outbox = "";
+  if (TG_SendMessage(TG_NotifyChat, TG_Outbox)) TG_Outbox = "";
 }
 
 void TGBot_Handle() {
@@ -111,9 +196,7 @@ void TGBot_Handle() {
   lastAction = millis();
 
   if (!TG_Bot_Connected) {
-    TG_Bot.setTelegramToken(TG_TOKEN);
-    TG_Bot_Connected = TG_Bot.testConnection();
-    Serial.println(TG_Bot_Connected ? "Telegram bot connected" : "Can't reach Telegram, retry in 30 s");
+    TG_Bot_Connected = TG_Connect();
     return;
   }
 
@@ -129,18 +212,19 @@ String TGBot_VersionText() {
 }
 
 void TGBot_ReadMessages() {
-  TBMessage msg;
-  if (TG_Bot.getNewMessage(msg) != CTBotMessageText) return;
+  int64_t chat;
+  String text;
+  if (!TG_GetMessage(chat, text)) return;
 
-  if (TG_ALLOWED_CHAT_ID != 0 && msg.sender.id != TG_ALLOWED_CHAT_ID) {
-    Serial.printf("Telegram: ignored message from chat %lld\n", (long long)msg.sender.id);
+  if (TG_ALLOWED_CHAT_ID != 0 && chat != TG_ALLOWED_CHAT_ID) {
+    Serial.printf("Telegram: ignored message from chat %lld\n", (long long)chat);
     return;
   }
 
   // запоминаем, кому слать уведомления
   TGBot_LoadChat();
-  if (msg.sender.id != TG_NotifyChat) {
-    TG_NotifyChat = msg.sender.id;
+  if (chat != TG_NotifyChat) {
+    TG_NotifyChat = chat;
     Preferences prefs;
     if (prefs.begin(TG_NVS_NAMESPACE, false)) {
       prefs.putLong64("tgChat", TG_NotifyChat);
@@ -148,7 +232,6 @@ void TGBot_ReadMessages() {
     }
   }
 
-  String text = msg.text;
   text.trim();
   String reply;
   if (text == "/status" || text.equalsIgnoreCase("Status")) {
@@ -174,5 +257,5 @@ void TGBot_ReadMessages() {
   } else {
     reply = "Не знаю такой команды. /help — список команд";
   }
-  if (reply.length()) TG_Bot.sendMessage(msg.sender.id, reply);
+  if (reply.length()) TG_SendMessage(chat, reply);
 }

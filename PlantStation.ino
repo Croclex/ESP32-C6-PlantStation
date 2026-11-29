@@ -10,7 +10,7 @@
 //  • Telegram-бот (статус, расписание, версия) и обновление прошивки с GitHub Releases
 //
 //  Библиотеки (Менеджер библиотек): Adafruit SSD1306, Adafruit GFX Library
-//  (Adafruit BusIO подтянется автоматически), CTBot 2.1.x, ArduinoJson 6.x.
+//  (Adafruit BusIO подтянется автоматически), ArduinoJson 6.x.
 //  Остальное входит в ядро esp32.
 //
 //  ВАЖНО: Tools -> Partition Scheme -> "Minimal SPIFFS (1.9MB APP with OTA)" —
@@ -45,7 +45,6 @@
 #include <HTTPClient.h>
 #include <HTTPUpdate.h>
 #include <ArduinoJson.h>
-#include <CTBot.h>
 
 #include "config.h"
 #include "secrets.h"
