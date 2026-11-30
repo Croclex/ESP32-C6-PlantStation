@@ -22,10 +22,12 @@
 volatile bool TG_Bot_Connected = false;
 SemaphoreHandle_t TG_OutboxMutex = nullptr;  // очередь уведомлений пополняет loop(), отправляет задача бота
 SemaphoreHandle_t TG_NetMutex = nullptr;     // соединение с Telegram — одно на обе задачи
+SemaphoreHandle_t TG_FlushMutex = nullptr;   // отправка очереди — по одному: иначе loop() и задача бота шлют её дважды
 
 static void TG_InitSync() {
   if (!TG_OutboxMutex) TG_OutboxMutex = xSemaphoreCreateMutex();
   if (!TG_NetMutex) TG_NetMutex = xSemaphoreCreateMutex();
+  if (!TG_FlushMutex) TG_FlushMutex = xSemaphoreCreateMutex();
 }
 int64_t TG_LastUpdateId = 0;  // последнее обработанное сообщение (getUpdates offset)
 int64_t TG_NotifyChat = 0;  // 0 — боту ещё никто не писал
@@ -239,14 +241,19 @@ void TGBot_Flush() {
   TGBot_LoadChat();
   TG_InitSync();
   if (!TG_Bot_Connected || TG_NotifyChat == 0) return;
+  // Flush зовут и задача бота, и loop() (перед установкой прошивки). Без этого мьютекса оба
+  // успевали скопировать одну и ту же очередь и отправить её дважды.
+  xSemaphoreTake(TG_FlushMutex, portMAX_DELAY);
   xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
   String text = TG_Outbox;  // копия: пока идёт отправка, loop() может дописать новые уведомления
   xSemaphoreGive(TG_OutboxMutex);
-  if (text.length() == 0 || !TG_SendMessage(TG_NotifyChat, text)) return;
-  xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
-  TG_Outbox = TG_Outbox.substring(text.length());  // убрать отправленное, дописанное оставить
-  if (TG_Outbox.startsWith("\n\n")) TG_Outbox = TG_Outbox.substring(2);
-  xSemaphoreGive(TG_OutboxMutex);
+  if (text.length() && TG_SendMessage(TG_NotifyChat, text)) {
+    xSemaphoreTake(TG_OutboxMutex, portMAX_DELAY);
+    TG_Outbox = TG_Outbox.substring(text.length());  // убрать отправленное, дописанное оставить
+    if (TG_Outbox.startsWith("\n\n")) TG_Outbox = TG_Outbox.substring(2);
+    xSemaphoreGive(TG_OutboxMutex);
+  }
+  xSemaphoreGive(TG_FlushMutex);
 }
 
 // Задача бота: длинный опрос Telegram (ожидание ответа не грузит процессор и не требует новых
