@@ -5,7 +5,8 @@
 //   2. Arduino IDE: Sketch -> Export Compiled Binary. В папке build/... появится PlantStation.ino.bin.
 //   3. На GitHub в репозитории GH_REPO: Releases -> Draft a new release, тег "v1.0.1",
 //      прикрепите файл PlantStation.ino.bin -> Publish release.
-// Контроллер проверяет последний релиз раз в 6 часов (и через минуту после старта, если есть домашняя сеть).
+// Контроллер проверяет последний релиз сразу после подключения к домашней сети (через пару секунд,
+// когда сеть «устоится»), дальше — раз в 6 часов. Не удалось (нет интернета) — повтор через минуту.
 // Нашёл версию новее — сообщает в Telegram и на веб-панели; ставит только после /update или кнопки «Установить».
 //
 // Репозиторий должен быть публичным. Сертификаты GitHub проверяются встроенным набором корневых сертификатов.
@@ -14,7 +15,8 @@
 #define FW_NVS_NAMESPACE "plantstation"
 
 const unsigned long FW_CHECK_PERIOD = 6UL * 3600UL * 1000UL;  // 6 часов
-const unsigned long FW_FIRST_CHECK_DELAY = 60000UL;           // первая проверка — через минуту после старта
+const unsigned long FW_CONNECT_DELAY = 3000UL;                // первая проверка — через 3 с после подключения к Wi-Fi
+const unsigned long FW_RETRY_PERIOD = 60000UL;                // проверка не удалась — повтор через минуту
 
 String FW_LatestVersion = "";  // версия новее текущей, найденная на GitHub; "" — обновлений нет
 String FW_LatestUrl = "";      // ссылка на .bin этой версии
@@ -167,10 +169,11 @@ void FWUpdate_Install() {
 // Вызывать в loop()
 void FWUpdate_Handle() {
   static unsigned long lastCheck = 0;
+  static bool lastOk = false;            // последняя проверка удалась
   if (!Pumps_Idle()) return;  // дождёмся конца полива: проверка на секунду-две задерживает loop()
   if (FW_CheckRequested) {      // /version или /update из Telegram — проверка здесь, в loop()
     FW_CheckRequested = false;
-    FWUpdate_Check();
+    lastOk = FWUpdate_Check();
     lastCheck = millis();
     FW_CheckDone = true;
   }
@@ -179,11 +182,18 @@ void FWUpdate_Handle() {
     FWUpdate_Install();
     return;
   }
-  if (!STA_Connected()) return;
-  bool due = lastCheck == 0 ? millis() > FW_FIRST_CHECK_DELAY : millis() - lastCheck >= FW_CHECK_PERIOD;
+  static unsigned long connectedAt = 0;  // когда подключились к домашней сети (0 — не подключены)
+  if (!STA_Connected()) {
+    connectedAt = 0;
+    return;
+  }
+  if (connectedAt == 0) connectedAt = millis();
+  if (millis() - connectedAt < FW_CONNECT_DELAY) return;  // дать сети пару секунд (DHCP, DNS)
+  if (!Time_Valid) return;  // без верного времени сертификат GitHub не проверить — ждём NTP
+  bool due = lastCheck == 0 || millis() - lastCheck >= (lastOk ? FW_CHECK_PERIOD : FW_RETRY_PERIOD);
   if (!due) return;
   lastCheck = millis();
-  FWUpdate_Check();
+  lastOk = FWUpdate_Check();
 }
 
 // Для задачи Telegram-бота: попросить loop() проверить GitHub и дождаться результата (до 20 с).
