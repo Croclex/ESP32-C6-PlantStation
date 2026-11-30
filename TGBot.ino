@@ -165,6 +165,9 @@ static int TG_Request(const char* method, const String& json, String& body) {
   return code;
 }
 
+// Отправить сообщение. true — Telegram его получил (или, скорее всего, получил).
+// Ответ «соединение оборвалось» / «не дождались ответа» приходит, когда запрос уже целиком ушёл на сервер:
+// сообщение почти наверняка доставлено, и повтор дал бы в чате дубль. Такие отправки считаем удачными.
 static bool TG_SendMessage(int64_t chat, const String& text) {
   DynamicJsonDocument doc(text.length() + 128);  // ArduinoJson экранирует кавычки и переводы строк в тексте
   doc["chat_id"] = chat;
@@ -172,8 +175,9 @@ static bool TG_SendMessage(int64_t chat, const String& text) {
   String json, body;
   serializeJson(doc, json);
   int code = TG_Request("sendMessage", json, body);
-  if (code != 200) Serial.printf("Telegram sendMessage: HTTP %d\n", code);
-  return code == 200;
+  if (code == 200) return true;
+  Serial.printf("Telegram sendMessage: HTTP %d\n", code);
+  return code == HTTPC_ERROR_CONNECTION_LOST || code == HTTPC_ERROR_READ_TIMEOUT;
 }
 
 // Следующее непрочитанное сообщение. false — сообщений нет или ошибка (тогда TG_Bot_Connected = false)
