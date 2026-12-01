@@ -4,7 +4,7 @@
 //  Плата: ESP32-C6 (Arduino core esp32 3.x)
 // ============================================================================
 
-#define FW_VERSION "1.0.4"      // версия прошивки; для автообновления см. FW_Update.ino
+#define FW_VERSION "1.0.5"      // версия прошивки; для автообновления см. FW_Update.ino
 #define HOSTNAME "plantstation"  // http://plantstation.local и имя порта OTA в Arduino IDE
 
 // ---------------------------------------------------------------------------

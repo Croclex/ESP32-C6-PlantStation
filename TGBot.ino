@@ -344,7 +344,7 @@ void TGBot_ReadMessages() {
   } else if (text == "/start" || text == "/help") {
     reply = "Привет! Я PlantStation 🌱\n"
             "/status — время и ближайший полив\n"
-            "/schedule — расписание всех помп (/schedule 3 — только третьей)\n"
+            "/schedule — расписание всех помп\n (/schedule 3 — только третьей)\n"
             "/version — версия прошивки\n"
             "/update — установить новую прошивку";
   } else if (text == "/version") {
