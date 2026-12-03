@@ -8,3 +8,9 @@ secrets.h
 # Служебные файлы
 .DS_Store
 build/
+plant_grown.svg
+plant_grown.png
+image.png
+
+# Генератор иконок (локальный инструмент)
+make_favicon.py
