@@ -83,6 +83,8 @@ String TGBot_StatusText() {
   }
   s += "Точка доступа: " AP_SSID " (" + AP_IP() + ")\n";
   s += "Домашняя сеть: " + STA_IP() + "\n";
+  String bat = Battery_StatusText();
+  if (bat.length()) s += bat + "\n";
   s += "Прошивка v" FW_VERSION;
   return s;
 }

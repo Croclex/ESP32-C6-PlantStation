@@ -58,6 +58,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .clock .brand{font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--green-dark);line-height:1.2}
 .clock .time{font-size:34px;font-weight:600;letter-spacing:.5px;line-height:1.1}
 .clock .date{font-size:12px;color:var(--muted)}
+/* батарея под датой: значок как на телефоне + проценты */
+.bat{display:inline-flex;align-items:center;gap:4px;margin-top:3px;font-size:12px;font-weight:600;color:var(--muted)}
+.bat svg{width:24px;height:12px;display:block}
+.bat .lvl{fill:var(--green)}
+.bat.low .lvl{fill:var(--red)}
+.bat.low{color:var(--red)}
+.bat .bolt{fill:rgb(var(--warn))}
 .actions{display:flex;justify-content:flex-end;gap:6px}
 .icon-btn{width:38px;height:38px;border-radius:50%;background:var(--card-glass);box-shadow:var(--shadow);
   display:grid;place-items:center;font-size:13px;font-weight:600}
@@ -402,6 +409,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
       <div class="brand">PlantStation</div>
       <div class="time num" id="clock">--:--</div>
       <div class="date" id="date">&nbsp;</div>
+      <div class="bat num" id="bat" hidden></div>
     </div>
     <div class="actions">
       <button class="icon-btn" id="setBtn" aria-label="Settings"></button>
@@ -1128,8 +1136,23 @@ $("wifiForm").addEventListener("submit",function(e){
     }).catch(function(){toast(t.offline,true)});
 });
 
+/* ---------- батарея: значок с уровнем, молния при зарядке ---------- */
+function renderBat(){
+  var b=state&&state.bat, el=$("bat");
+  if(!b||!b.on){el.hidden=true;return}
+  var w=Math.max(1.5,17*b.p/100);  // ширина заливки внутри корпуса
+  el.hidden=false;
+  el.classList.toggle("low",b.p<=15&&!b.usb);
+  el.title=(b.mv/1000).toFixed(2)+" V";
+  el.innerHTML='<svg viewBox="0 0 24 12"><rect x=".75" y=".75" width="20.5" height="10.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>'+
+    '<rect x="22" y="4" width="1.6" height="4" rx=".8" fill="currentColor"/>'+
+    '<rect class="lvl" x="2.5" y="2.5" width="'+w.toFixed(1)+'" height="7" rx="1.2"/>'+
+    (b.chg?'<path class="bolt" d="M12.2 1.2 7.6 6.8h3l-1 4 4.6-5.6h-3z" stroke="var(--card)" stroke-width=".8"/>':'')+
+    '</svg>'+b.p+'%';
+}
+
 function renderState(){
-  renderFw();renderWifi();renderGear();
+  renderFw();renderWifi();renderGear();renderBat();
   if($("setModal").classList.contains("open"))renderSettings();
   if($("tgModal").classList.contains("open"))renderTg();
   var t=T[lang], nt=$("nextTime"), np=$("nextPump"), box=$("next");

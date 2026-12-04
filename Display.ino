@@ -10,7 +10,8 @@
 // Сверху на каждом экране — строка состояния (y 0..9):
 //   центр  — работающая помпа «P3 8s», иначе время (на экране часов — пусто);
 //   справа — значки, прижаты к правому краю: домашний Wi-Fi (столбики уровня сигнала
-//            или «x», если подключения нет), правее — стрелка в лоток, если есть новая прошивка.
+//            или «x», если подключения нет), правее — стрелка в лоток, если есть новая прошивка,
+//            с краю — батарея на 4 деления (с молнией при зарядке), если аккумулятор подключён.
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 bool Display_Ok = false;
@@ -71,20 +72,46 @@ static void Display_WifiIcon(int16_t x0) {
   }
 }
 
+static const uint8_t ICON_BOLT[] PROGMEM = {  // молния 5×8 — идёт зарядка
+  0b00011000, 0b00110000, 0b01100000, 0b11111000, 0b00110000, 0b01100000, 0b11000000, 0b10000000 };
+// Батарея как на телефоне: корпус 15×8 с «пипкой» справа, внутри до 4 делений; при зарядке слева молния.
+// Рисует, прижав к правому краю right; возвращает левый край нарисованного.
+static int16_t Display_BatteryIcon(int16_t right) {
+  int16_t x = right - 17;
+  display.drawRect(x, 0, 15, 8, SSD1306_WHITE);
+  display.fillRect(x + 15, 2, 2, 4, SSD1306_WHITE);
+  uint8_t bars = (Bat_Percent + 12) / 25;  // 0..4, округление: 13–37% — одно деление и т.д.
+  if (bars == 0 && Bat_Percent > 0) bars = 1;
+  for (uint8_t i = 0; i < bars && i < 4; i++) display.fillRect(x + 2 + i * 3, 2, 2, 4, SSD1306_WHITE);
+  if (Bat_Charging) {
+    x -= 7;
+    display.drawBitmap(x, 0, ICON_BOLT, 5, 8, SSD1306_WHITE);
+  }
+  return x;
+}
+
 static void Display_StatusBar() {
-  // значки справа налево: стрелка обновления (если есть), затем Wi-Fi
+  // значки справа налево: батарея (если есть), стрелка обновления (если есть), затем Wi-Fi
   int16_t x = 128;
+  if (Bat_Present) x = Display_BatteryIcon(x) - 4;
   if (FW_LatestVersion.length()) {
     x -= 8;
     display.drawBitmap(x, 0, ICON_UPDATE, 8, 8, SSD1306_WHITE);
     x -= 4;  // зазор между значками
   }
-  Display_WifiIcon(x - Display_WifiIconWidth());
+  x -= Display_WifiIconWidth();
+  Display_WifiIcon(x);
 
+  // текст — по центру; если значков много и они наезжают на центр — прижимаем текст к левому краю
   String mid;
   if (Pump_Running >= 0) mid = "P" + String(Pump_Running + 1) + " " + String(Pump_SecondsLeft()) + "s";
   else if (Display_Screen != 0 && Time_Valid) mid = Time_Format("%H:%M");
-  if (mid.length()) Display_Center(mid, 0, 1);
+  if (mid.length()) {
+    int16_t w = mid.length() * 6;  // шрифт 6×8
+    display.setTextSize(1);
+    display.setCursor((128 + w) / 2 + 3 > x ? 0 : (128 - w) / 2, 0);
+    display.print(mid);
+  }
 
   display.drawFastHLine(0, 9, 128, SSD1306_WHITE);
 }

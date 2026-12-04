@@ -135,7 +135,17 @@ static void HandleState() {
   s += JsonEscape(FW_LatestVersion);
   s += F("\",\"st\":\"");
   s += FW_State;
-  s += F("\"}}");
+  s += F("\"},\"bat\":{\"on\":");
+  s += Bat_Present ? F("true") : F("false");
+  s += F(",\"p\":");
+  s += Bat_Percent;
+  s += F(",\"chg\":");
+  s += Bat_Charging ? F("true") : F("false");
+  s += F(",\"usb\":");
+  s += Bat_Usb ? F("true") : F("false");
+  s += F(",\"mv\":");
+  s += Bat_Mv;
+  s += F("}}");
   SendNoCache(200, "application/json", s);
 }
 

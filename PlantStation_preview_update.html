@@ -54,6 +54,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .clock .brand{font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:var(--green-dark);line-height:1.2}
 .clock .time{font-size:34px;font-weight:600;letter-spacing:.5px;line-height:1.1}
 .clock .date{font-size:12px;color:var(--muted)}
+/* батарея под датой: значок как на телефоне + проценты */
+.bat{display:inline-flex;align-items:center;gap:4px;margin-top:3px;font-size:12px;font-weight:600;color:var(--muted)}
+.bat svg{width:24px;height:12px;display:block}
+.bat .lvl{fill:var(--green)}
+.bat.low .lvl{fill:var(--red)}
+.bat.low{color:var(--red)}
+.bat .bolt{fill:rgb(var(--warn))}
 .actions{display:flex;justify-content:flex-end;gap:6px}
 .icon-btn{width:38px;height:38px;border-radius:50%;background:var(--card-glass);box-shadow:var(--shadow);
   display:grid;place-items:center;font-size:13px;font-weight:600}
@@ -398,6 +405,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
       <div class="brand">PlantStation</div>
       <div class="time num" id="clock">--:--</div>
       <div class="date" id="date">&nbsp;</div>
+      <div class="bat num" id="bat" hidden></div>
     </div>
     <div class="actions">
       <button class="icon-btn" id="setBtn" aria-label="Settings"></button>
@@ -516,12 +524,14 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
 <div class="toast" id="toast"></div>
 
 <script>window.__fwNew="1.0.1";  // демо: на GitHub найдена новая прошивка</script>
+<script>window.__bat={on:true,p:34,chg:false,usb:false,mv:3740};  // демо: работа от аккумулятора</script>
 <script>
 // ДЕМО-РЕЖИМ: этого блока нет в прошивке. Подменяет ответы контроллера тестовыми данными,
 // чтобы страницу можно было открыть прямо с диска.
 (function(){
   window.__wifi={ssid:"MyHome",st:"ok",conn:true,rssi:-52,panel:true};
   window.__tg={st:2,bot:"PlantStationBot"};window.__set={tz:"<+04>-4",rot:2,ap:{ssid:"PlantStation"},tg:{token:true,chat:"0",st:2,bot:"PlantStationBot"}};window.__scanAt=0;
+  window.__bat=window.__bat||{on:true,p:78,chg:true,usb:true,mv:4050};  // демо: аккумулятор заряжается
   var sched={maxPerDay:12,maxDuration:300,defDuration:10,pumps:[]};
   for(var i=0;i<10;i++)sched.pumps.push({days:[[],[],[],[],[],[],[]]});
   sched.pumps[0].days[0]=[[540,10],[900,15]];sched.pumps[0].days[2]=[[540,20]];sched.pumps[0].days[4]=[[480,10],[1200,30]];
@@ -558,7 +568,7 @@ html.theme-anim,html.theme-anim body,html.theme-anim *,html.theme-anim *::before
     }
     if(url==="/api/state"){var d=new Date();
       return res({timeValid:true,local:d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds()),
-        next:{pump:1,minute:540,day:0,dayOffset:1,dur:10},running:0,left:0,ap:{ssid:"PlantStation",ip:"192.168.4.1"},sta:window.__wifi.conn?"192.168.1.50":"",wifi:window.__wifi,tg:window.__tg,fw:{v:"1.0.0",new:window.__fwNew||"",st:""}});}
+        next:{pump:1,minute:540,day:0,dayOffset:1,dur:10},running:0,left:0,ap:{ssid:"PlantStation",ip:"192.168.4.1"},sta:window.__wifi.conn?"192.168.1.50":"",wifi:window.__wifi,tg:window.__tg,fw:{v:"1.0.0",new:window.__fwNew||"",st:""},bat:window.__bat});}
     return res({});
   };
 })();
@@ -1172,8 +1182,23 @@ $("wifiForm").addEventListener("submit",function(e){
     }).catch(function(){toast(t.offline,true)});
 });
 
+/* ---------- батарея: значок с уровнем, молния при зарядке ---------- */
+function renderBat(){
+  var b=state&&state.bat, el=$("bat");
+  if(!b||!b.on){el.hidden=true;return}
+  var w=Math.max(1.5,17*b.p/100);  // ширина заливки внутри корпуса
+  el.hidden=false;
+  el.classList.toggle("low",b.p<=15&&!b.usb);
+  el.title=(b.mv/1000).toFixed(2)+" V";
+  el.innerHTML='<svg viewBox="0 0 24 12"><rect x=".75" y=".75" width="20.5" height="10.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>'+
+    '<rect x="22" y="4" width="1.6" height="4" rx=".8" fill="currentColor"/>'+
+    '<rect class="lvl" x="2.5" y="2.5" width="'+w.toFixed(1)+'" height="7" rx="1.2"/>'+
+    (b.chg?'<path class="bolt" d="M12.2 1.2 7.6 6.8h3l-1 4 4.6-5.6h-3z" stroke="var(--card)" stroke-width=".8"/>':'')+
+    '</svg>'+b.p+'%';
+}
+
 function renderState(){
-  renderFw();renderWifi();renderGear();
+  renderFw();renderWifi();renderGear();renderBat();
   if($("setModal").classList.contains("open"))renderSettings();
   if($("tgModal").classList.contains("open"))renderTg();
   var t=T[lang], nt=$("nextTime"), np=$("nextPump"), box=$("next");

@@ -29,6 +29,7 @@
 //    FW_Update.ino — обновление прошивки с GitHub Releases
 //    Settings.ino  — настройки с панели: часовой пояс, пароль точки, поворот дисплея, Telegram
 //    LED.ino       — встроенный RGB-светодиод как индикатор состояния
+//    Battery.ino   — заряд аккумулятора и питание от USB
 // ============================================================================
 
 #include <WiFi.h>
@@ -65,6 +66,7 @@ void setup() {
 
   Display_Start();
   Button_Start();
+  Battery_Start();     // измерение аккумулятора и USB
   Time_Start();        // DS3231 -> системные часы
   Schedule_Load();     // расписание из NVS
   Network_Start();     // AP + STA + mDNS + OTA
@@ -83,6 +85,7 @@ void loop() {
   Pumps_Handle();      // очередь помп
   FWUpdate_Handle();   // проверка/установка прошивки с GitHub
   Button_Handle();
+  Battery_Handle();    // заряд аккумулятора, уведомление о разряде
   Display_Handle();
   LED_Handle();        // светодиод-индикатор состояния
   delay(2);
