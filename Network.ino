@@ -79,6 +79,7 @@ static void Wifi_ApplyCredentials() {
   STA_WasConnected = false;
   if (STA_Configured()) {
     WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);  // после смены режима — снова без энергосбережения (см. Network_Start)
     WiFi.setAutoReconnect(true);
     WiFi.begin(Sta_Ssid.c_str(), Sta_Pass.c_str());
   } else {
@@ -92,6 +93,14 @@ void Network_Start() {
   WiFi.persistent(false);
   WiFi.setHostname(HOSTNAME);
   WiFi.mode(STA_Configured() ? WIFI_AP_STA : WIFI_AP);
+  // Энергосбережение радио выключено. По умолчанию ядро включает его (WIFI_PS_MIN_MODEM): радио дремлет
+  // между маяками роутера, ответы приходят с задержками в сотни миллисекунд, а длинные загрузки
+  // (прошивка с GitHub) рвутся. Контроллер питается от сети, экономить незачем.
+  WiFi.setSleep(false);
+  // IPv6 (локальный адрес fe80::…) — ради быстрого http://plantstation.local. Браузер спрашивает у mDNS сразу
+  // IPv4- и IPv6-адрес и ждёт оба ответа; без IPv6 контроллер на второй вопрос молчит, и поиск висит ~5 секунд.
+  WiFi.enableIPv6();
+  WiFi.softAPenableIPv6();
   WiFi.softAP(AP_SSID, Ap_Pass.c_str());
   Serial.printf("AP \"%s\" started, IP %s\n", AP_SSID, AP_IP().c_str());
 

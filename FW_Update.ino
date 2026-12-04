@@ -17,6 +17,7 @@
 const unsigned long FW_CHECK_PERIOD = 6UL * 3600UL * 1000UL;  // 6 часов
 const unsigned long FW_CONNECT_DELAY = 3000UL;                // первая проверка — через 3 с после подключения к Wi-Fi
 const unsigned long FW_RETRY_PERIOD = 60000UL;                // проверка не удалась — повтор через минуту
+const int FW_INSTALL_ATTEMPTS = 3;                            // загрузка оборвалась (слабый Wi-Fi) — сколько раз пробовать
 
 String FW_LatestVersion = "";  // версия новее текущей, найденная на GitHub; "" — обновлений нет
 String FW_LatestUrl = "";      // ссылка на .bin этой версии
@@ -120,6 +121,28 @@ bool FWUpdate_Check() {
   return true;
 }
 
+static volatile int FW_Done = 0, FW_Total = 0;  // прогресс загрузки, байт — для текста ошибки
+
+// Понятный текст ошибки установки. Своя расшифровка, потому что httpUpdate.getLastErrorString() почти
+// всегда пишет «Update error: Aborted»: после сбоя ядро вызывает Update.abort(), и тот затирает настоящую причину.
+static String FW_ErrorText(int code) {
+  if (code < 0) return httpUpdate.getLastErrorString();  // ошибки HTTP (нет связи, 404 и т.п.) так не затираются
+  String progress = FW_Total > 0 ? " (скачано " + String(FW_Done / 1024) + " из " + String(FW_Total / 1024) + " КБ)" : String("");
+  switch (code) {
+    case UPDATE_ERROR_STREAM:       return "загрузка оборвалась: данные перестали приходить" + progress;
+    case UPDATE_ERROR_WRITE:        return "ошибка записи во флеш" + progress;
+    case UPDATE_ERROR_ERASE:        return "ошибка стирания флеша";
+    case UPDATE_ERROR_READ:         return "ошибка чтения флеша";
+    case UPDATE_ERROR_SPACE:        return "прошивка не помещается в раздел";
+    case UPDATE_ERROR_SIZE:         return "неверный размер файла";
+    case UPDATE_ERROR_MAGIC_BYTE:   return "файл не похож на прошивку ESP32";
+    case UPDATE_ERROR_ACTIVATE:     return "не удалось переключиться на новую прошивку";
+    case UPDATE_ERROR_NO_PARTITION: return "нет раздела для обновления (нужна схема разделов с OTA)";
+    case UPDATE_ERROR_ABORT:        return "загрузка прервана" + progress;
+    default:                        return "ошибка обновления " + String(code) + progress;
+  }
+}
+
 // Скачивает и ставит FW_LatestUrl; при успехе контроллер перезагружается (возврата нет)
 void FWUpdate_Install() {
   if (FW_LatestUrl.length() == 0) return;
@@ -137,21 +160,35 @@ void FWUpdate_Install() {
     prefs.end();
   }
 
-  NetworkClientSecure client;
-  client.useBuiltinCACertBundle();
-  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // github.com -> objects.githubusercontent.com
+  httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // github.com -> release-assets.githubusercontent.com
   httpUpdate.rebootOnUpdate(true);
   httpUpdate.onProgress([](int done, int total) {
-    static int lastPct = -1;
     int pct = total > 0 ? done * 100 / total : 0;
-    if (pct / 10 != lastPct / 10) {
+    if (FW_Total == 0 || pct / 10 != FW_Done * 10 / FW_Total) {
       Serial.printf("Firmware update: %d%%\n", pct);
       Display_ShowMessage("Firmware update", String(pct) + " %");
     }
-    lastPct = pct;
+    FW_Done = done;
+    FW_Total = total;
   });
 
-  t_httpUpdate_return r = httpUpdate.update(client, FW_LatestUrl);
+  // При слабом Wi-Fi загрузка 1,5 МБ может оборваться посередине — тогда пробуем ещё раз (каждый раз с начала)
+  String err;
+  for (int attempt = 1; attempt <= FW_INSTALL_ATTEMPTS; attempt++) {
+    FW_Done = FW_Total = 0;
+    NetworkClientSecure client;
+    client.useBuiltinCACertBundle();
+    t_httpUpdate_return r = httpUpdate.update(client, FW_LatestUrl);  // при успехе перезагрузка, сюда не вернёмся
+    if (r == HTTP_UPDATE_NO_UPDATES) { err = "no update"; break; }
+    int code = httpUpdate.getLastError();
+    err = FW_ErrorText(code);
+    Serial.printf("Firmware update: attempt %d/%d failed: %s\n", attempt, FW_INSTALL_ATTEMPTS, err.c_str());
+    // повторять имеет смысл только обрыв связи; ошибка записи во флеш или неверный файл повтором не лечатся
+    bool network = code < 0 || code == UPDATE_ERROR_STREAM;
+    if (!network || attempt == FW_INSTALL_ATTEMPTS) break;
+    Display_ShowMessage("Update: retry", String(attempt + 1) + " / " + String(FW_INSTALL_ATTEMPTS));
+    delay(3000);
+  }
 
   // сюда попадаем только при ошибке
   if (prefs.begin(FW_NVS_NAMESPACE, false)) {
@@ -160,9 +197,8 @@ void FWUpdate_Install() {
   }
   OTA_InProgress = false;
   FW_State = "failed";
-  String err = r == HTTP_UPDATE_NO_UPDATES ? String("no update") : httpUpdate.getLastErrorString();
   Serial.println("Firmware update failed: " + err);
-  Display_ShowMessage("Update failed", err.substring(0, 21));
+  Display_ShowMessage("Update failed", "see Telegram/panel");
   TGBot_Notify("❌ Не удалось установить v" + FW_LatestVersion + ": " + err);
 }
 
