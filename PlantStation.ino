@@ -28,6 +28,7 @@
 //    TGBot.ino     — Telegram-бот
 //    FW_Update.ino — обновление прошивки с GitHub Releases
 //    Settings.ino  — настройки с панели: часовой пояс, пароль точки, поворот дисплея, Telegram
+//    LED.ino       — встроенный RGB-светодиод как индикатор состояния
 // ============================================================================
 
 #include <WiFi.h>
@@ -56,6 +57,7 @@ void setup() {
   Serial.println("\nPlantStation starting");
 
   Pumps_Start();  // первым делом — все помпы выключены
+  LED_Start();    // погасить случайный цвет светодиода после включения
   Settings_Load();  // часовой пояс, пароль точки, поворот дисплея, Telegram (NVS)
 
   Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
@@ -82,5 +84,6 @@ void loop() {
   FWUpdate_Handle();   // проверка/установка прошивки с GitHub
   Button_Handle();
   Display_Handle();
+  LED_Handle();        // светодиод-индикатор состояния
   delay(2);
 }

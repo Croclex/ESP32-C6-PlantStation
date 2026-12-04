@@ -196,6 +196,7 @@ void OTA_Start() {
       OTA_InProgress = true;
       Pumps_StopAll();  // никакого полива во время прошивки
       Display_ShowMessage("OTA update", "starting...");
+      LED_Installing();
       Serial.println(ArduinoOTA.getCommand() == U_FLASH ? "OTA: sketch" : "OTA: filesystem");
     })
     .onEnd([]() {
@@ -205,6 +206,7 @@ void OTA_Start() {
     .onProgress([](unsigned int progress, unsigned int total) {
       static uint8_t lastPct = 255;
       uint8_t pct = total ? (uint8_t)(progress * 100ULL / total) : 0;
+      LED_Installing();
       if (pct != lastPct) {
         lastPct = pct;
         Serial.printf("OTA: %u%%\r", pct);

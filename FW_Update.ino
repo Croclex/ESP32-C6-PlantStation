@@ -151,6 +151,7 @@ void FWUpdate_Install() {
   Pumps_StopAll();        // никакого полива во время прошивки
   Serial.println("Firmware update: installing v" + FW_LatestVersion);
   Display_ShowMessage("Firmware update", "v" + FW_LatestVersion + "...");
+  LED_Installing();
   TGBot_Notify("⏳ Устанавливаю прошивку v" + FW_LatestVersion + ", PlantStation перезагрузится");
   TGBot_Flush();  // сообщение — до начала загрузки: после неё сразу перезагрузка
 
@@ -170,6 +171,7 @@ void FWUpdate_Install() {
     }
     FW_Done = done;
     FW_Total = total;
+    LED_Installing();
   });
 
   // При слабом Wi-Fi загрузка 1,5 МБ может оборваться посередине — тогда пробуем ещё раз (каждый раз с начала)
